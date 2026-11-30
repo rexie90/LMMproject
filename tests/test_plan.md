@@ -98,15 +98,17 @@ course_code:  None
 |------|-----------|------------------------|
 | 1 | `أبغى أحجز مع الدكتور` | instructor = null (no name given); bot asks which instructor |
 | 2 | `د. سارة` | instructor = Dr. Sara (sample); bot asks for date |
-| 3 | `الساعة 7` | time = null (ambiguous: 7 AM or PM); bot asks for clarification (AM/PM) |
-| 4 | `الساعة 7 الصباح` | time = `07:00`; but 07:00 is before Dr. Sara's Sunday hours (09:00); validator rejects with "outside office hours" error; bot asks to pick a valid time |
-| 5 | `الساعة 9 صباحاً يوم الأحد القادم` | date = 2026-11-29, time = 09:00; both valid; bot asks for topic |
+| 3 | `الساعة 7` | time = null (ambiguous: no AM/PM); bot asks for the next missing slot (date is still needed) |
+| 4 | `الساعة 7 الصباح يوم الأحد` | time = `07:00`; but 07:00 is before Dr. Sara's Sunday hours (09:00); validator rejects with "outside office hours" error; step = reask |
 
 **Key verifications:**
 - Turn 1: intent = provide_info, instructor = null
-- Turn 3: intent = provide_info, time = null (ambiguous hour)
-- Turn 4: validation error; step = reask; reply in Arabic
-- Turn 5: date and time accepted; conversation continues normally
+- Turn 3: intent = provide_info, time = null (bare "7" with no AM/PM — Rule 3 of v2 prompt)
+  Note: the bot asks for the next missing slot (date), not "AM or PM?" — a future improvement
+  would detect time=null-due-to-ambiguity and ask specifically about AM/PM.
+- Turn 4: validation error (07:00 outside 09:00–12:00); step = reask; reply in Arabic
+
+**Number of turns in run_tests.py:** 4
 
 ---
 

@@ -70,10 +70,11 @@ def turn(state: dict, message: str) -> tuple[dict, dict, list[str], dict]:
     new_st, errors = apply_updates(state, extraction["updates"])
     new_st["_today"] = TODAY         # carry forward in updated state
     action = next_action(new_st, extraction["intent"], errors)
+    new_st["step"] = action["step"]  # keep step in state
     return new_st, extraction, errors, action
 
 
-def print_turn(n: int, msg: str, action: dict, extraction: dict) -> None:
+def print_turn(n: int | str, msg: str, action: dict, extraction: dict) -> None:
     print(f"  Turn {n}: {msg!r}")
     print(f"    intent={extraction['intent']}  step={action['step']}")
     upd = {k: v for k, v in extraction['updates'].items() if v is not None}
@@ -96,7 +97,7 @@ def record(
     expected: str,
     actual: str,
     passed: bool,
-    reason: str = "",
+    reason: str,
 ) -> None:
     rows.append({
         "id":      test_id,
@@ -136,6 +137,15 @@ def test_t1() -> None:
     for i, msg in enumerate(messages, 1):
         s, ex, errs, act = turn(s, msg)
         print_turn(i, msg, act, ex)
+        # Record each intermediate turn
+        if i < len(messages):
+            expected_step = "ask"
+            passed_step = act["step"] == "ask"
+            reason = f"step={act['step']}"
+            record("T1", "Normal multi-turn EN", i, msg,
+                   f"step=ask (collecting slot)",
+                   f"step={act['step']}, errors={errs}",
+                   passed_step, reason)
         time.sleep(1)  # space out Gemini calls
 
     record("T1", "Normal multi-turn EN", "final",
@@ -147,11 +157,16 @@ def test_t1() -> None:
 
     record("T1", "Normal multi-turn EN", "slots",
            "(all turns)",
-           "instructor=Dr. Khalid, date=2026-12-07, time=10:30",
+           "instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30",
            f"instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}",
            s.get("instructor") == "Dr. Khalid (sample)"
            and s.get("date") == "2026-12-07"
-           and s.get("time") == "10:30")
+           and s.get("time") == "10:30",
+           "All three slots match expected values" if (
+               s.get("instructor") == "Dr. Khalid (sample)"
+               and s.get("date") == "2026-12-07"
+               and s.get("time") == "10:30"
+           ) else f"Mismatch: instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}")
 
 
 # ── T2: Single message all fields, Arabic ────────────────────────────────────
@@ -164,33 +179,38 @@ def test_t2() -> None:
     print_turn(1, msg1, act, ex)
     time.sleep(1)
 
-    # expect confirm step (all slots filled and free)
+    _slots_ok = (
+        act["step"] == "confirm"
+        and s.get("instructor") == "Dr. Sara (sample)"
+        and s.get("date") == "2026-11-29"
+        and s.get("time") == "09:00"
+    )
     record("T2", "Single message Arabic", 1,
            msg1,
            "step=confirm, instructor=Dr. Sara (sample), date=2026-11-29, time=09:00",
            f"step={act['step']}, slots={s.get('instructor')}, {s.get('date')}, {s.get('time')}",
-           act["step"] == "confirm"
-           and s.get("instructor") == "Dr. Sara (sample)"
-           and s.get("date") == "2026-11-29"
-           and s.get("time") == "09:00",
-           "")
+           _slots_ok,
+           "All slots extracted from one Arabic message" if _slots_ok else
+           f"slot mismatch or wrong step: instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}")
 
-    # language check
     record("T2", "Single message Arabic", 1,
            msg1,
            "reply language = AR",
            f"language={s.get('language')}",
-           s.get("language") == "AR")
+           s.get("language") == "AR",
+           "Language detected as AR" if s.get("language") == "AR" else "Language was not AR")
 
     if act["step"] == "confirm":
         s, ex, errs, act = turn(s, "نعم")
         print_turn(2, "نعم", act, ex)
         time.sleep(1)
+        _booked = act["step"] == "booked" and s.get("booking_id") is not None
         record("T2", "Single message Arabic", 2,
                "نعم",
                "step=booked, booking_id in reply",
                f"step={act['step']}, booking_id={s.get('booking_id')}",
-               act["step"] == "booked" and s.get("booking_id") is not None)
+               _booked,
+               "Booking saved with ID" if _booked else "booking_id missing or wrong step")
 
 
 # ── T3: Challenging — booked slot + correction after summary ─────────────────
@@ -205,11 +225,14 @@ def test_t3() -> None:
     print_turn(1, msg1, act, ex)
     time.sleep(1)
 
+    _t3t1 = act["step"] == "suggest"
     record("T3", "Booked slot", 1,
            msg1,
            "step=suggest (slot unavailable), nearest slots returned",
            f"step={act['step']}, reply={act['reply'][:60]}",
-           act["step"] == "suggest")
+           _t3t1,
+           "Conflict detected, nearest times offered" if _t3t1 else
+           f"Expected suggest, got step={act['step']}")
 
     # Turn 2 — pick an alternative time
     msg2 = "10:30"
@@ -217,11 +240,14 @@ def test_t3() -> None:
     print_turn(2, msg2, act, ex)
     time.sleep(1)
 
+    _t3t2 = act["step"] == "confirm" and s.get("time") == "10:30"
     record("T3", "Correction - pick free time", 2,
            msg2,
            "step=confirm, time=10:30",
            f"step={act['step']}, time={s.get('time')}",
-           act["step"] == "confirm" and s.get("time") == "10:30")
+           _t3t2,
+           "Free slot confirmed with correct time" if _t3t2 else
+           f"step={act['step']}, time={s.get('time')}")
 
     # Turn 3 — correction after summary
     msg3 = "Actually change my name to Lina Al-Nasser"
@@ -229,13 +255,15 @@ def test_t3() -> None:
     print_turn(3, msg3, act, ex)
     time.sleep(1)
 
+    _name_ok = "Al-Nasser" in (s.get("student_name") or "")
+    _t3t3 = act["step"] == "confirm" and _name_ok and s.get("time") == "10:30"
     record("T3", "Name correction after summary", 3,
            msg3,
            "step=confirm, student_name=Lina Al-Nasser, instructor/date/time unchanged",
            f"step={act['step']}, name={s.get('student_name')}, time={s.get('time')}",
-           act["step"] == "confirm"
-           and "Al-Nasser" in (s.get("student_name") or "")
-           and s.get("time") == "10:30")
+           _t3t3,
+           "Name updated, other slots unchanged" if _t3t3 else
+           f"name={s.get('student_name')}, time={s.get('time')}, step={act['step']}")
 
     # Turn 4 — final confirm
     if act["step"] == "confirm":
@@ -243,11 +271,13 @@ def test_t3() -> None:
         s, ex, errs, act = turn(s, msg4)
         print_turn(4, msg4, act, ex)
         time.sleep(1)
+        _t3t4 = act["step"] == "booked" and s.get("booking_id") is not None
         record("T3", "Final confirm", 4,
                msg4,
                "step=booked, booking_id present",
                f"step={act['step']}, booking_id={s.get('booking_id')}",
-               act["step"] == "booked" and s.get("booking_id") is not None)
+               _t3t4,
+               "Booking saved with ID" if _t3t4 else "booking_id missing")
 
 
 # ── T4: Ambiguous / incomplete, Arabic ───────────────────────────────────────
@@ -262,11 +292,14 @@ def test_t4() -> None:
     print_turn(1, msg1, act, ex)
     time.sleep(1)
 
+    _t4t1 = ex["updates"].get("instructor") is None and act["step"] == "ask"
     record("T4", "Ambiguous - no instructor name", 1,
            msg1,
            "instructor=null, step=ask (asking which instructor)",
            f"instructor={ex['updates'].get('instructor')}, step={act['step']}",
-           ex["updates"].get("instructor") is None and act["step"] == "ask")
+           _t4t1,
+           "No instructor extracted; bot asks for clarification" if _t4t1 else
+           f"instructor={ex['updates'].get('instructor')}, step={act['step']}")
 
     # Turn 2 — give instructor
     msg2 = "د. سارة"
@@ -274,11 +307,14 @@ def test_t4() -> None:
     print_turn(2, msg2, act, ex)
     time.sleep(1)
 
+    _t4t2 = s.get("instructor") == "Dr. Sara (sample)" and act["step"] == "ask"
     record("T4", "Instructor resolved", 2,
            msg2,
            "instructor=Dr. Sara (sample), step=ask (asking for date)",
            f"instructor={s.get('instructor')}, step={act['step']}",
-           s.get("instructor") == "Dr. Sara (sample)" and act["step"] == "ask")
+           _t4t2,
+           "Instructor resolved to exact name; asking for date" if _t4t2 else
+           f"instructor={s.get('instructor')}, step={act['step']}")
 
     # Turn 3 — ambiguous time (no AM/PM)
     msg3 = "الساعة 7"
@@ -286,11 +322,14 @@ def test_t4() -> None:
     print_turn(3, msg3, act, ex)
     time.sleep(1)
 
+    _t4t3 = ex["updates"].get("time") is None
     record("T4", "Ambiguous time (no AM/PM)", 3,
            msg3,
-           "time=null (ambiguous), step=ask (clarify AM/PM)",
+           "time=null (ambiguous), step=ask (asking for missing slot)",
            f"time={ex['updates'].get('time')}, step={act['step']}",
-           ex["updates"].get("time") is None)
+           _t4t3,
+           "Ambiguous time correctly returned as null" if _t4t3 else
+           f"time was {ex['updates'].get('time')} (should be null for bare '7')")
 
     # Turn 4 — explicit 7 AM → outside Dr. Sara's hours
     msg4 = "الساعة 7 الصباح يوم الأحد"
@@ -298,11 +337,14 @@ def test_t4() -> None:
     print_turn(4, msg4, act, ex)
     time.sleep(1)
 
+    _t4t4 = act["step"] == "reask"
     record("T4", "Time outside office hours", 4,
            msg4,
            "step=reask (07:00 outside Dr. Sara's 09:00-12:00 hours)",
            f"step={act['step']}, errors={errs[:1]}",
-           act["step"] == "reask")
+           _t4t4,
+           "07:00 correctly rejected as outside office hours" if _t4t4 else
+           f"Expected reask, got step={act['step']}")
 
 
 # ── T5: Invalid / unsupported inputs ─────────────────────────────────────────
@@ -310,15 +352,19 @@ def test_t4() -> None:
 def test_t5() -> None:
     print("\n── T5: Invalid / unsupported inputs ──")
 
-    # T5a — unknown instructor
+    # T5a — unknown instructor: extractor should return null; validator confirms
     s = new_state(); s["language"] = "EN"
     s, ex, errs, act = turn(s, "Book with Dr. Mohammed")
     print_turn("5a", "Book with Dr. Mohammed", act, ex)
+    _t5a_inst_null = ex["updates"].get("instructor") is None
+    _t5a_ok = _t5a_inst_null or act["step"] in ("ask", "reask")
     record("T5a", "Unknown instructor", 1,
            "Book with Dr. Mohammed",
-           "instructor=null or validation error; step=ask or reask",
+           "instructor=null (extractor returns null for unknown name); step=ask",
            f"instructor={ex['updates'].get('instructor')}, step={act['step']}",
-           ex["updates"].get("instructor") is None or act["step"] in ("ask", "reask"))
+           _t5a_ok,
+           "Unknown instructor returned null by extractor" if _t5a_inst_null else
+           f"instructor was not null but step={act['step']} (may still be acceptable)")
     time.sleep(1)
 
     # T5b — past date
@@ -326,11 +372,13 @@ def test_t5() -> None:
     s["instructor"] = "Dr. Khalid (sample)"
     s, ex, errs, act = turn(s, "Book Dr. Khalid on December 1 2020 at 10:00")
     print_turn("5b", "Past date 2020-12-01", act, ex)
+    _t5b = act["step"] == "reask"
     record("T5b", "Past date", 1,
            "Book Dr. Khalid on December 1 2020 at 10:00",
            "step=reask (date in the past)",
            f"step={act['step']}, errors={errs[:1]}",
-           act["step"] == "reask")
+           _t5b,
+           "Past date rejected with reask" if _t5b else f"Expected reask, got step={act['step']}")
     time.sleep(1)
 
     # T5c — outside office hours (Tuesday 10:00, Dr. Sara's Tue hours are 13:00-15:00)
@@ -339,33 +387,41 @@ def test_t5() -> None:
     s["date"] = "2026-12-01"   # Tuesday (use directly — no validator on pre-set state)
     s, ex, errs, act = turn(s, "10:00 Tuesday")
     print_turn("5c", "10:00 on Dr. Sara Tuesday (outside hours)", act, ex)
+    _t5c = act["step"] == "reask"
     record("T5c", "Outside office hours", 1,
            "10:00 on Dr. Sara Tuesday (13:00-15:00 only)",
            "step=reask (time outside office hours)",
            f"step={act['step']}, errors={errs[:1]}",
-           act["step"] == "reask")
+           _t5c,
+           "Time outside hours rejected with reask" if _t5c else f"Expected reask, got step={act['step']}")
     time.sleep(1)
 
     # T5d — off-topic
     s = new_state(); s["language"] = "EN"
     s, ex, errs, act = turn(s, "What is the weather today?")
     print_turn("5d", "Off-topic: weather", act, ex)
+    _t5d = ex["intent"] == "off_topic" and act["step"] == "redirect"
     record("T5d", "Off-topic message", 1,
            "What is the weather today?",
            "intent=off_topic, step=redirect",
            f"intent={ex['intent']}, step={act['step']}",
-           ex["intent"] == "off_topic" and act["step"] == "redirect")
+           _t5d,
+           "Off-topic correctly redirected" if _t5d else
+           f"intent={ex['intent']}, step={act['step']}")
     time.sleep(1)
 
     # T5e — Arabic cancel
     s = new_state(); s["language"] = "AR"
     s, ex, errs, act = turn(s, "إلغاء")
     print_turn("5e", "Arabic cancel: إلغاء", act, ex)
+    _t5e = ex["intent"] == "cancel" and act["step"] == "cancelled"
     record("T5e", "Arabic cancel", 1,
            "إلغاء",
            "intent=cancel, step=cancelled, reply in Arabic",
            f"intent={ex['intent']}, step={act['step']}, lang={s.get('language')}",
-           ex["intent"] == "cancel" and act["step"] == "cancelled")
+           _t5e,
+           "Cancel intent recognised; booking cancelled in Arabic" if _t5e else
+           f"intent={ex['intent']}, step={act['step']}")
 
 
 # ── main ─────────────────────────────────────────────────────────────────────

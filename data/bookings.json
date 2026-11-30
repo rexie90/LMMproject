@@ -7,5 +7,14 @@
     "topic":        "Assignment feedback",
     "student_name": "Nora Ahmed",
     "course_code":  "CS101"
+  },
+  {
+    "booking_id":   "MWD-20261227-0001",
+    "instructor":   "Dr. Sara (sample)",
+    "date":         "2026-12-27",
+    "time":         "10:00",
+    "topic":        "Demo pre-booked slot",
+    "student_name": "Demo Student",
+    "course_code":  "CS101"
   }
 ]
