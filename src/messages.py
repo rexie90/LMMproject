@@ -75,12 +75,29 @@ def slot_unavailable(nearest: list[str], lang: str) -> str:
 
 
 def confirmation_summary(state: dict, lang: str) -> str:
+    from datetime import date as _d
     course = state.get("course_code") or ("غير محدد" if lang == "AR" else "not specified")
+
+    # Add weekday name to the date line
+    date_str = state.get("date", "")
+    try:
+        weekday = _d.fromisoformat(date_str).strftime("%A")
+        _WEEKDAY_AR = {
+            "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء",
+            "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد",
+        }
+        weekday_ar = _WEEKDAY_AR.get(weekday, weekday)
+        date_display_ar = f"{date_str} ({weekday_ar})"
+        date_display_en = f"{date_str} ({weekday})"
+    except ValueError:
+        date_display_ar = date_str
+        date_display_en = date_str
+
     if lang == "AR":
         return (
             "تفضل ملخص الموعد:\n\n"
             f"• الدكتور/ة: {state['instructor']}  \n"
-            f"• التاريخ: {state['date']}  \n"
+            f"• التاريخ: {date_display_ar}  \n"
             f"• الوقت: {state['time']}  \n"
             f"• الموضوع: {state['topic']}  \n"
             f"• الاسم: {state['student_name']}  \n"
@@ -90,7 +107,7 @@ def confirmation_summary(state: dict, lang: str) -> str:
     return (
         "Here is your booking summary:\n\n"
         f"• Instructor: {state['instructor']}  \n"
-        f"• Date: {state['date']}  \n"
+        f"• Date: {date_display_en}  \n"
         f"• Time: {state['time']}  \n"
         f"• Topic: {state['topic']}  \n"
         f"• Name: {state['student_name']}  \n"
@@ -166,3 +183,10 @@ def llm_error(lang: str) -> str:
     if lang == "AR":
         return "عذراً، واجهت مشكلة في الاتصال بالنموذج. يرجى المحاولة مجدداً."
     return "Sorry, there was a problem reaching the AI model. Please try again in a moment."
+
+
+def key_error(lang: str) -> str:
+    """Shown when the API key is missing, invalid, or GEMINI_MODEL is not set."""
+    if lang == "AR":
+        return "خطأ في الإعداد: مفتاح API مفقود أو غير صحيح. تحقق من ملف .env."
+    return "Setup error: API key is missing or invalid. Check your .env file."

@@ -50,6 +50,16 @@ def _tomorrow(today_str: str) -> str:
     return str(date.fromisoformat(today_str) + timedelta(days=1))
 
 
+def _week_dates_table(today_str: str) -> str:
+    """Return a one-line-per-day table of the next 7 days (tomorrow through +7)."""
+    d = date.fromisoformat(today_str)
+    lines = []
+    for i in range(1, 8):
+        future = d + timedelta(days=i)
+        lines.append(f"- {future.strftime('%A')}: {future.isoformat()}")
+    return "\n".join(lines)
+
+
 # ── public entry point ────────────────────────────────────────────────────────
 
 def build_system_prompt(version: str, today: str, state: dict) -> str:
@@ -87,6 +97,7 @@ def _v2(today: str, state: dict) -> str:
     next_sunday = _next_weekday(today, 6)   # weekday 6 = Sunday
     next_monday = _next_weekday(today, 0)   # weekday 0 = Monday
     tomorrow = _tomorrow(today)
+    week_table = _week_dates_table(today)
 
     schema = json.dumps(
         {
@@ -138,8 +149,11 @@ Analyze the student's message and return a structured JSON object containing:
 2. Any booking slot values they provided or changed.
 
 ## CONTEXT
-Today's date: {today}
+Today's date: {today} ({date.fromisoformat(today).strftime('%A')})
 Tomorrow: {tomorrow}
+
+Coming week dates (use these for relative day references):
+{week_table}
 
 Available instructors and office hours:
 {instructors}

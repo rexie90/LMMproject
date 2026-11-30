@@ -65,7 +65,11 @@ def _call_once(
     system_prompt: str,
     user_message: str,
 ) -> str:
-    config = types.GenerateContentConfig(system_instruction=system_prompt)
+    config = types.GenerateContentConfig(
+        system_instruction=system_prompt,
+        temperature=0,
+        response_mime_type="application/json",
+    )
     response = client.models.generate_content(
         model=model,
         contents=user_message,
@@ -95,8 +99,7 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
     """
     global _primary_blocked_until
 
-    primary  = os.environ.get("GEMINI_MODEL", "").strip()
-    fallback = os.environ.get("GEMINI_FALLBACK_MODEL", "").strip()
+    primary = os.environ.get("GEMINI_MODEL", "").strip()
 
     if not primary:
         raise LLMError("GEMINI_MODEL is not set in your .env file.")

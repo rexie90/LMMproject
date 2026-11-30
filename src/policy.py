@@ -37,6 +37,10 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
         state["asking_for"] = None
         return {"step": "cancelled", "reply": messages.booking_cancelled(lang)}
 
+    # --- any error or correction invalidates a previous confirmation ---
+    if errors or intent == "correction":
+        state["confirmed"] = False
+
     # --- validation errors: ask the user to fix the bad slot ---
     if errors:
         combined = "\n".join(errors)
@@ -45,6 +49,22 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
 
     # --- user is confirming the summary ---
     if intent == "confirm" and state.get("confirmed"):
+        # Guard: ensure all slots are still filled before saving
+        missing = _first_missing(state)
+        if missing:
+            state["confirmed"] = False
+            state["asking_for"] = missing
+            return {"step": "ask", "reply": messages.ask_slot(missing, lang)}
+        # Re-check availability at the moment of confirmation
+        avail = check_availability(state["instructor"], state["date"], state["time"])
+        if not avail["available"]:
+            state["confirmed"] = False
+            nearest = avail.get("nearest", [])
+            state["asking_for"] = None
+            return {
+                "step":  "suggest",
+                "reply": messages.slot_unavailable(nearest, lang),
+            }
         booking_id = save_booking(state)
         state["booking_id"] = booking_id
         state["asking_for"] = None
@@ -56,19 +76,20 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
     # --- user is rejecting after summary (wants to change something) ---
     if intent == "reject" and state.get("confirmed"):
         state["confirmed"] = False
-        state["asking_for"] = None   # we don't know which slot yet
+        state["asking_for"] = None
         return {"step": "ask", "reply": ask_what_to_change(lang)}
 
     # --- check if any required slot is still missing ---
     missing = _first_missing(state)
     if missing:
-        state["asking_for"] = missing   # hint for the extractor next turn
+        state["asking_for"] = missing
         return {"step": "ask", "reply": messages.ask_slot(missing, lang)}
 
     # --- all slots filled: check availability ---
     avail = check_availability(state["instructor"], state["date"], state["time"])
     if not avail["available"]:
         nearest = avail.get("nearest", [])
+        state["confirmed"] = False
         state["asking_for"] = None
         return {
             "step":  "suggest",

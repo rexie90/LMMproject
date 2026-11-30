@@ -3,8 +3,11 @@ Phase 2a manual test — runs without Gemini.
 Simulates a full booking conversation by feeding fake extractor output directly
 into state.py + validators.py + bookings.py + policy.py.
 """
+import shutil
 import sys
 import os
+import tempfile
+from pathlib import Path
 
 # Add project root to path so imports work from any working directory
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -12,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.state import new_state, apply_updates
 from src.policy import next_action, detect_language
 from src.bookings import check_availability
+import src.bookings as _bk_mod
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -181,6 +185,127 @@ s = new_state()
 s["language"] = "EN"
 action = next_action(s, "cancel", [])
 check("cancel intent → step is 'cancelled'", action["step"] == "cancelled")
+
+# ── Test 13: "9:00" normalization — stored as "09:00" ───────────────────────
+print("\n13. Time normalization — '9:00' stored as '09:00'")
+s = new_state(); s["_today"] = "2026-11-25"
+s, errs = apply_updates(s, {"instructor": "Dr. Sara (sample)", "date": "2026-12-06", "time": "9:00"})
+# 2026-12-06 is a Sunday; Dr. Sara has Sunday 09:00–12:00
+check("'9:00' accepted without error", errs == [])
+check("'9:00' stored as '09:00' (normalized)", s.get("time") == "09:00")
+avail_09 = check_availability("Dr. Sara (sample)", "2026-12-06", s.get("time", ""))
+check("Normalized '09:00' shows as available on that day", avail_09["available"] is True)
+
+# ── Test 14: compact date "20261213" normalizes to "2026-12-13" ──────────────
+print("\n14. Date normalization — '20261213' stored as '2026-12-13'")
+s = new_state(); s["_today"] = "2026-11-25"
+s, errs = apply_updates(s, {"instructor": "Dr. Sara (sample)", "date": "20261213"})
+check("'20261213' accepted without error", errs == [])
+check("'20261213' stored as '2026-12-13' (normalized)", s.get("date") == "2026-12-13")
+avail_compact = check_availability("Dr. Sara (sample)", s.get("date", ""), "10:00")
+check("Conflict on 2026-12-13 10:00 detected after normalization", avail_compact["available"] is False)
+
+# ── Test 15: Numeric slot value coerced to string — no crash ─────────────────
+print("\n15. Numeric slot value handled without crash")
+s = new_state(); s["_today"] = "2026-11-25"
+s["instructor"] = "Dr. Sara (sample)"; s["date"] = "2026-12-07"; s["language"] = "EN"
+try:
+    s2, errs2 = apply_updates(s, {"time": 930})  # LLM returned int instead of "09:30"
+    check("Numeric time value does not crash apply_updates", True)
+    check("Numeric time produces error or is null (not stored raw)", errs2 != [] or s2.get("time") is None)
+except Exception as e:
+    check(f"Numeric time value does not crash (got: {type(e).__name__})", False)
+    check("Numeric time produces error or is null", False)
+
+# ── Test 16: confirmed reset on errors — crash prevention ────────────────────
+print("\n16. confirmed reset on errors (crash prevention)")
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+# Set up Khalid on Monday (valid)
+s, _ = apply_updates(s, {"instructor": "Dr. Khalid (sample)", "date": "2026-12-07",
+                          "time": "10:30", "topic": "Project discussion", "student_name": "Sara Ali"})
+s["confirmed"] = True  # summary was shown
+
+# Change instructor to Sara (Sara has no Monday hours → date/time cleared by cross-validation)
+s, errs = apply_updates(s, {"instructor": "Dr. Sara (sample)"})
+check("Instructor change clears date (error returned)", len(errs) > 0 and s.get("date") is None)
+
+# Error turn: next_action should reset confirmed to False
+action_err = next_action(s, "correction", errs)
+check("Error turn → confirmed reset to False", s.get("confirmed") is False)
+check("Error turn → step is reask", action_err["step"] == "reask")
+
+# User now says "yes" (intent=confirm, no new errors)
+# BEFORE FIX: crashes in save_booking because state["date"] is None → AttributeError
+# AFTER FIX: confirmed=False → falls to missing slot check → asks for date, no crash
+try:
+    action_yes = next_action(s, "confirm", [])
+    check("After reset, 'yes' does not crash", True)
+    check("After reset, 'yes' does not book (date is None)", action_yes["step"] != "booked")
+except Exception as e:
+    check(f"After reset, 'yes' does not crash (got: {type(e).__name__}: {e})", False)
+    check("After reset, 'yes' does not book", False)
+
+# ── Test 17: Double booking prevented — availability re-checked before save ──
+print("\n17. Double booking prevented — availability re-checked before save")
+_orig_bk_file = _bk_mod._BOOKINGS_FILE
+_tmp_bk = Path(tempfile.mktemp(suffix=".json"))
+shutil.copy(Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) / "data" / "bookings.json", _tmp_bk)
+_bk_mod._BOOKINGS_FILE = _tmp_bk
+try:
+    s = new_state()
+    s.update({
+        "instructor": "Dr. Sara (sample)",
+        "date": "2026-12-13",   # pre-booked date
+        "time": "10:00",        # pre-booked time
+        "topic": "Exam review",
+        "student_name": "Lina Nasser",
+        "language": "EN",
+        "_today": "2026-11-25",
+        "confirmed": True,      # simulate: summary shown while slot appeared free
+    })
+    # BEFORE FIX: saves a duplicate booking (double booking)
+    # AFTER FIX: re-checks availability → slot taken → returns "suggest" not "booked"
+    action_double = next_action(s, "confirm", [])
+    check("Double booking blocked: step is not 'booked'", action_double["step"] != "booked")
+    check("Double booking blocked: step is 'suggest'", action_double["step"] == "suggest")
+finally:
+    _bk_mod._BOOKINGS_FILE = _orig_bk_file
+    _tmp_bk.unlink(missing_ok=True)
+
+# ── Test 18: Reject path — confirmed reset ───────────────────────────────────
+print("\n18. Reject path — confirmed reset after rejection")
+s = new_state()
+s.update({
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-07", "time": "09:00",
+    "topic": "Project discussion", "student_name": "Sara Ali",
+    "language": "EN", "_today": "2026-11-25", "confirmed": True,
+})
+action_reject = next_action(s, "reject", [])
+check("Reject intent → confirmed reset to False", s.get("confirmed") is False)
+check("Reject intent → step=ask (what to change)", action_reject["step"] == "ask")
+
+# ── Test 19: Missing API key → LLMError immediately (no model call) ──────────
+print("\n19. Missing API key → LLMError with clear message")
+_old_key = os.environ.get("GOOGLE_API_KEY")
+_old_model = os.environ.get("GEMINI_MODEL")
+os.environ.pop("GOOGLE_API_KEY", None)
+os.environ["GEMINI_MODEL"] = "gemini-3.8-flash"
+try:
+    from src.llm_client import call_llm, LLMError
+    call_llm("system", "user")
+    check("Missing key raises LLMError", False)
+    check("Error message mentions 'API key'", False)
+except LLMError as e:
+    check("Missing key raises LLMError", True)
+    check("Error message mentions 'API key'", "API key" in str(e) or "key" in str(e).lower())
+except Exception as e:
+    check(f"Missing key raises LLMError (not {type(e).__name__})", False)
+    check("Error message mentions 'API key'", False)
+finally:
+    if _old_key is not None:
+        os.environ["GOOGLE_API_KEY"] = _old_key
+    if _old_model is not None:
+        os.environ["GEMINI_MODEL"] = _old_model
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 print("\n=== Summary ===")

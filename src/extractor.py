@@ -76,7 +76,15 @@ def _parse_response(raw: str) -> dict | None:
     if not isinstance(data.get("updates"), dict):
         return None
 
-    # Normalise: ensure all 6 keys exist (default missing ones to None)
-    updates = {key: data["updates"].get(key) for key in _SLOT_KEYS}
+    # Coerce values: strings stay strings, non-string non-None → str, blank → None
+    def _coerce(val):
+        if val is None:
+            return None
+        if isinstance(val, str):
+            s = val.strip()
+            return s if s else None
+        return str(val)
+
+    updates = {key: _coerce(data["updates"].get(key)) for key in _SLOT_KEYS}
 
     return {"intent": data["intent"], "updates": updates}

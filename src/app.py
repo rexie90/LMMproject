@@ -24,7 +24,7 @@ load_dotenv()
 
 from src.extractor import ExtractionError, extract
 from src.llm_client import LLMError
-from src.messages import greeting_bilingual, llm_error
+from src.messages import greeting_bilingual, key_error, llm_error
 from src.policy import detect_language, next_action
 from src.state import apply_updates, new_state
 
@@ -52,6 +52,16 @@ _SLOT_LABELS_AR = {
     "topic":        "الموضوع",
     "student_name": "الاسم",
     "course_code":  "رمز المادة (اختياري)",
+}
+_STEP_LABELS_EN = {
+    "greeting": "Greeting", "ask": "Collecting", "reask": "Needs correction",
+    "suggest": "Suggesting", "confirm": "Confirming", "booked": "Booked",
+    "cancelled": "Cancelled", "redirect": "Off-topic",
+}
+_STEP_LABELS_AR = {
+    "greeting": "الترحيب", "ask": "يسأل", "reask": "يعيد السؤال",
+    "suggest": "يقترح", "confirm": "تأكيد", "booked": "تم الحجز",
+    "cancelled": "ملغى", "redirect": "خارج الموضوع",
 }
 
 # ── RTL rendering helpers ─────────────────────────────────────────────────────
@@ -142,6 +152,14 @@ with st.sidebar:
         else:
             st.info(f"**{label}:** —")
 
+    # Show current dialogue step
+    _step = state.get("step", "greeting")
+    _step_labels = _STEP_LABELS_AR if _ui_lang == "AR" else _STEP_LABELS_EN
+    _step_display = _step_labels.get(_step, _step)
+    _step_header = "الحالة" if _ui_lang == "AR" else "Status"
+    st.divider()
+    st.caption(f"**{_step_header}:** {_step_display}")
+
     st.divider()
     _new_btn = "🗑 حجز جديد" if _ui_lang == "AR" else "🗑 New booking"
     if st.button(_new_btn, use_container_width=True):
@@ -170,22 +188,29 @@ else:
     if user_input is not None:
         user_input = user_input.strip()
 
-        # --- input validation ---
+        # --- input validation (warnings in conversation language) ---
         if not user_input:
-            st.warning("Please type a message before sending.")
+            _warn = "يرجى كتابة رسالة قبل الإرسال." if _ui_lang == "AR" else "Please type a message before sending."
+            st.warning(_warn)
             st.stop()
 
         if len(user_input) > _MAX_INPUT_CHARS:
-            st.warning(
-                f"Your message is too long ({len(user_input)} characters). "
-                f"Please keep it under {_MAX_INPUT_CHARS} characters."
-            )
+            if _ui_lang == "AR":
+                _warn = f"رسالتك طويلة جداً ({len(user_input)} حرفاً). الحد الأقصى {_MAX_INPUT_CHARS} حرفاً."
+            else:
+                _warn = f"Your message is too long ({len(user_input)} characters). Please keep it under {_MAX_INPUT_CHARS} characters."
+            st.warning(_warn)
             st.stop()
 
-        # --- detect language and thread today into state ---
-        lang = detect_language(user_input)
+        # --- detect language only if the message contains letters ---
+        # Pure numeric/punctuation input (e.g. "10:30") keeps the current language.
+        if re.search(r"[A-Za-z؀-ۿ]", user_input):
+            lang = detect_language(user_input)
+            st.session_state.booking_state["language"] = lang
+        else:
+            lang = st.session_state.booking_state.get("language", "EN")
+
         today = str(date.today())
-        st.session_state.booking_state["language"] = lang
         # Thread today into state so apply_updates uses the same date as extract()
         st.session_state.booking_state["_today"] = today
 
@@ -197,6 +222,7 @@ else:
         # --- call LLM + run dialogue logic ---
         with st.chat_message("assistant"):
             with st.spinner("Thinking…"):
+                reply = llm_error(lang)  # default; overwritten on success
                 try:
                     extraction = extract(
                         user_input,
@@ -221,12 +247,28 @@ else:
                     reply = action["reply"]
                     step = action["step"]
 
+                    # persist step in state so the sidebar can display it
+                    st.session_state.booking_state["step"] = step
+
                     if step in ("booked", "cancelled"):
                         st.session_state.done = True
 
-                except (LLMError, ExtractionError) as e:
+                except LLMError as e:
+                    msg = str(e)
+                    # Key / config errors get a specific bilingual message
+                    if "API key" in msg or "GEMINI_MODEL" in msg or "not set" in msg:
+                        reply = key_error(lang)
+                    else:
+                        reply = llm_error(lang)
+                    print(f"[Mawid app] LLMError: {msg}")
+
+                except ExtractionError as e:
                     reply = llm_error(lang)
-                    print(f"[Mawid app] Error in dialogue: {type(e).__name__}: {e}")
+                    print(f"[Mawid app] ExtractionError: {e}")
+
+                except Exception as e:
+                    reply = llm_error(lang)
+                    print(f"[Mawid app] Unexpected error: {type(e).__name__}: {e}")
 
             _render_reply(reply, lang)
 

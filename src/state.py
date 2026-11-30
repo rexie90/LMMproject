@@ -18,12 +18,45 @@ def new_state() -> dict:
     }
 
 
+def _coerce(value) -> str | None:
+    """Convert any non-None model value to str; return None for None or blank."""
+    if value is None:
+        return None
+    s = str(value).strip()
+    return s if s else None
+
+
+def _normalize(key: str, value: str) -> str:
+    """Normalize date to YYYY-MM-DD and time to zero-padded HH:MM."""
+    if key == "date":
+        from datetime import date as _d, datetime as _dt
+        try:
+            return _d.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+        try:
+            return _dt.strptime(value, "%Y%m%d").date().isoformat()
+        except ValueError:
+            pass
+    elif key == "time":
+        if ":" in value:
+            parts = value.split(":")
+            try:
+                h, m = int(parts[0]), int(parts[1])
+                return f"{h:02d}:{m:02d}"
+            except (ValueError, IndexError):
+                pass
+    return value
+
+
 def apply_updates(state: dict, updates: dict) -> tuple[dict, list[str]]:
     """
     Merge extractor updates into state.
 
     - Only overwrites a slot when the new value is not None.
-    - Calls validators.validate_slot on each changed slot.
+    - Coerces all values to str (guards against numeric model output).
+    - Normalizes date (YYYY-MM-DD) and time (HH:MM) after coercion.
+    - Calls validators.validate_slot on each normalized value.
     - Cross-validates dependent slots after individual updates:
         * If instructor changes, re-validates existing date; if that fails,
           clears date and time and adds an error.
@@ -39,10 +72,12 @@ def apply_updates(state: dict, updates: dict) -> tuple[dict, list[str]]:
     slot_keys = ["instructor", "date", "time", "topic", "student_name", "course_code"]
     changed: set[str] = set()
 
-    # Phase 1: validate and apply each individual update
+    # Phase 1: coerce, normalize, validate, and apply each individual update
     for key in slot_keys:
-        value = updates.get(key)
+        raw = updates.get(key)
+        value = _coerce(raw)
         if value is not None:
+            value = _normalize(key, value)
             error = validate_slot(key, value, new)
             if error:
                 errors.append(error)

@@ -81,7 +81,11 @@ def validate_slot(slot_name: str, value: str, state: dict) -> str | None:
         # fall back to the real system date in production.
         _today_str = state.get("_today") or str(date.today())
         _today_d = date.fromisoformat(_today_str)
-        if d <= _today_d:
+        if d == _today_d:
+            if AR:
+                return f"التاريخ {value} هو اليوم. لا تُقبل الحجوزات في نفس اليوم؛ الرجاء اختيار تاريخ مستقبلي."
+            return f"Date {value} is today. Same-day bookings are not supported; please choose a future date."
+        if d < _today_d:
             if AR:
                 return f"التاريخ {value} في الماضي. الرجاء اختيار تاريخ مستقبلي."
             return f"Date {value} is in the past. Please choose a future date."

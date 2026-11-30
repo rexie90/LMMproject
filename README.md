@@ -26,11 +26,14 @@
 # 1. Clone the repo
 git clone https://github.com/rexie90/LMMproject.git
 cd LMMproject
+# Note: the local folder will be named "LMMproject" (repo name has a typo — keep it).
 
 # 2. Create and activate a virtual environment
 python3.11 -m venv .venv
-source .venv/bin/activate        # macOS / Linux
-# .venv\Scripts\activate.bat     # Windows
+source .venv/bin/activate          # macOS / Linux (bash or zsh)
+# .venv\Scripts\activate.bat       # Windows Command Prompt
+# .venv\Scripts\Activate.ps1       # Windows PowerShell
+# source .venv/Scripts/activate    # Windows Git Bash
 
 # 3. Install dependencies
 pip install -r requirements.txt
@@ -51,6 +54,16 @@ GEMINI_FALLBACK_MODEL_2=gemini-3.1-flash-lite
 
 > **Note:** `gemini-2.5-flash` returns 404 for new API keys (Google limits it to accounts that previously used it). The app uses `gemini-3.8-flash` as primary. If that is unavailable or rate-limited, it automatically falls back to `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`.
 
+### Verify setup
+
+After completing the steps above, run the environment check to confirm everything works:
+
+```bash
+python check_setup.py
+```
+
+This checks Python version, installed packages, the API key, and makes one live Gemini call. All four checks should print OK.
+
 ## Running the App
 
 ```bash
@@ -64,8 +77,9 @@ Open [http://localhost:8501](http://localhost:8501) in your browser. The sidebar
 
 ```bash
 # Unit tests (no API calls, deterministic)
-python tests/test_phase2a.py     # 40 checks
-python tests/test_app.py         # UI smoke test (5 checks)
+python tests/test_phase2a.py     # 59 checks: validators, state, policy, edge cases
+python tests/test_phase2b.py     # 10 checks: LLM stack smoke test (requires API key)
+python tests/test_app.py         # 5 checks: Streamlit UI smoke test
 
 # Official T1–T5 (real Gemini calls — requires API key)
 python tests/run_tests.py        # writes evaluation/test_results.csv
@@ -77,7 +91,8 @@ python evaluation/run_prompt_comparison.py   # writes evaluation/prompt_comparis
 ## Project Structure
 
 ```
-LLMproject/
+LMMproject/           ← local folder name after git clone (repo name typo, kept as-is)
+├── check_setup.py    # One-time environment check (Python, packages, API key, live call)
 ├── src/
 │   ├── app.py            # Streamlit UI: chat window + sidebar + "New booking"
 │   ├── llm_client.py     # Gemini API wrapper: timeout, retry, fallback
@@ -90,10 +105,11 @@ LLMproject/
 │   └── policy.py         # next_action: decides the next dialogue step and reply
 ├── data/
 │   ├── instructors.json  # Three sample instructors with office-hour schedules
-│   └── bookings.json     # Committed sample with one pre-booked slot (read-only)
+│   └── bookings.json     # Committed sample with pre-booked slots (read-only)
 ├── tests/
 │   ├── run_tests.py      # Official T1–T5 runner (real Gemini)
-│   ├── test_phase2a.py   # Unit tests: validators, state, policy (40 checks)
+│   ├── test_phase2a.py   # Unit tests: validators, state, policy, edge cases (59 checks)
+│   ├── test_phase2b.py   # LLM stack smoke test (real Gemini, 10 checks)
 │   ├── test_app.py       # Streamlit smoke test (5 checks)
 │   └── test_plan.md      # T1–T5 test plan with expected behavior
 ├── evaluation/
@@ -102,7 +118,7 @@ LLMproject/
 │   ├── test_results.csv          # Official T1–T5 results
 │   └── analysis.md               # Failure analysis + Responsible AI
 ├── report/
-│   ├── technical_report.md       # Full technical report
+│   ├── technical_report.md       # Full technical report (source)
 │   └── architecture.md           # Architecture diagram (Mermaid)
 ├── presentation/
 │   └── slides_outline.md         # 8–10 min slide deck + demo script
@@ -127,10 +143,12 @@ LLMproject/
 - **Rate limits:** The free Gemini tier limits requests per minute. The app handles this with an automatic 10-minute block on 429 and fallback to alternative models.
 - **Sample instructors only:** The three instructors and their office hours are fictional samples for demonstration purposes.
 - **No authentication:** The chatbot takes the student's name as input; it cannot verify identity.
+- **Same-day bookings not supported:** The validation requires a future date (today is rejected).
 - **English office-hour format in errors:** Office-hour day names in error messages are translated to Arabic, but time ranges use the HH:MM format in both languages.
 
 ## Course
 
 CS4509 – Special Topics I: LLM Applications  
 Umm Al-Qura University, Jamoum University College  
-Group project — Track C (Task-Oriented Chatbot)
+Group [XX] — Track C (Task-Oriented Chatbot)  
+Members: Retaj · Lina · Raghad · Taleen
