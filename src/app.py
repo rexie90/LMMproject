@@ -1,17 +1,18 @@
 """
 Mawid — office-hours booking chatbot.
-Streamlit UI: chat window + sidebar slot panel + "New booking" button.
-Arabic replies are rendered RTL; English replies are LTR.
+Streamlit UI: header, step indicator, chat window, quick-reply buttons,
+sidebar state panel + office-hours box + actions + technical-info expander.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import sys
 from datetime import date
 from pathlib import Path
 
 # Ensure "from src..." works when started with "streamlit run src/app.py"
-# from the project root (adds project root to sys.path if not already there).
 _project_root = str(Path(__file__).resolve().parent.parent)
 if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
@@ -19,7 +20,6 @@ if _project_root not in sys.path:
 import streamlit as st
 from dotenv import load_dotenv
 
-# Load .env before importing anything that reads GOOGLE_API_KEY
 load_dotenv()
 
 from src.extractor import ExtractionError, extract
@@ -27,23 +27,33 @@ from src.llm_client import LLMError
 from src.messages import greeting_bilingual, key_error, llm_error
 from src.policy import detect_language, next_action
 from src.state import apply_updates, new_state
+from src.theme import (
+    LOGO_PATH,
+    apply_theme,
+    render_header,
+    render_office_hours,
+    render_state_panel,
+    render_stepper,
+    slot_row,
+)
 
-# ── page config ───────────────────────────────────────────────────────────────
+# ── page config (must be the first st call) ───────────────────────────────────
 st.set_page_config(
     page_title="Mawid — موعد",
-    page_icon="📅",
+    page_icon=LOGO_PATH,
     layout="wide",
 )
 
 # ── constants ─────────────────────────────────────────────────────────────────
 _MAX_INPUT_CHARS = 500
+
 _SLOT_LABELS_EN = {
     "instructor":   "Instructor",
     "date":         "Date",
     "time":         "Time",
     "topic":        "Topic",
     "student_name": "Name",
-    "course_code":  "Course code (optional)",
+    "course_code":  "Course (optional)",
 }
 _SLOT_LABELS_AR = {
     "instructor":   "الدكتور/ة",
@@ -53,22 +63,80 @@ _SLOT_LABELS_AR = {
     "student_name": "الاسم",
     "course_code":  "رمز المادة (اختياري)",
 }
-_STEP_LABELS_EN = {
-    "greeting": "Greeting", "ask": "Collecting", "reask": "Needs correction",
-    "suggest": "Suggesting", "confirm": "Confirming", "booked": "Booked",
-    "cancelled": "Cancelled", "redirect": "Off-topic",
-}
-_STEP_LABELS_AR = {
-    "greeting": "الترحيب", "ask": "يسأل", "reask": "يعيد السؤال",
-    "suggest": "يقترح", "confirm": "تأكيد", "booked": "تم الحجز",
-    "cancelled": "ملغى", "redirect": "خارج الموضوع",
+
+_REQUIRED_SLOTS = ["instructor", "date", "time", "topic", "student_name"]
+
+_WEEKDAY_AR = {
+    "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء",
+    "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد",
 }
 
-# ── RTL rendering helpers ─────────────────────────────────────────────────────
+# ── data helpers ──────────────────────────────────────────────────────────────
+
+@st.cache_data
+def _load_instructors() -> list[dict]:
+    """Load instructors from data/instructors.json (cached)."""
+    _path = Path(__file__).resolve().parent.parent / "data" / "instructors.json"
+    with open(_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _office_hours_lines(instructor_name: str, lang: str) -> list[str]:
+    """Display strings for the given instructor's office hours."""
+    for inst in _load_instructors():
+        if inst["name"] == instructor_name:
+            lines = []
+            for oh in inst["office_hours"]:
+                day = _WEEKDAY_AR.get(oh["day"], oh["day"]) if lang == "AR" else oh["day"]
+                lines.append(f"{day}  {oh['start']} – {oh['end']}")
+            return lines
+    return []
+
+
+def _date_with_weekday(date_str: str, lang: str) -> str:
+    """Return 'YYYY-MM-DD (Weekday)' or the original string if parsing fails."""
+    if not date_str:
+        return ""
+    try:
+        d = date.fromisoformat(date_str)
+        wd = d.strftime("%A")
+        name = _WEEKDAY_AR.get(wd, wd) if lang == "AR" else wd
+        return f"{date_str} ({name})"
+    except ValueError:
+        return date_str
+
+
+def _step_number(step: str) -> int:
+    """Map dialogue step name to stepper position (1 / 2 / 3)."""
+    if step == "confirm":
+        return 2
+    if step == "booked":
+        return 3
+    return 1
+
+
+def _count_filled(state: dict) -> int:
+    return sum(1 for s in _REQUIRED_SLOTS if state.get(s))
+
+
+def _has_user_messages() -> bool:
+    return any(m["role"] == "user" for m in st.session_state.messages)
+
+
+def _reset_booking() -> None:
+    st.session_state.booking_state   = new_state()
+    st.session_state.messages        = [{"role": "assistant", "content": greeting_bilingual(), "lang": "BI"}]
+    st.session_state.done            = False
+    st.session_state.last_changed    = None
+    st.session_state.suggested_times = []
+    st.session_state.confirm_cancel  = False
+    st.session_state.pending_input   = None
+
+
+# ── rendering helpers ─────────────────────────────────────────────────────────
 
 def _wrap_ltr(text: str) -> str:
-    """Wrap dates (YYYY-MM-DD), times (HH:MM), and booking IDs in LTR spans so
-    they don't reverse when displayed inside an RTL block."""
+    """Wrap dates, times, and booking IDs in LTR spans inside RTL blocks."""
     return re.sub(
         r"(MWD-\d{8}-\d{4}|\d{4}-\d{2}-\d{2}|\b\d{2}:\d{2}\b)",
         r'<span dir="ltr">\1</span>',
@@ -77,22 +145,22 @@ def _wrap_ltr(text: str) -> str:
 
 
 def _render_reply(content: str, lang: str) -> None:
-    """
-    Render a chat message with the correct text direction.
+    """Render a chat message with the correct text direction.
+
     - BI: bilingual greeting — AR block (RTL div) then EN block (plain markdown).
     - EN: standard st.markdown (LTR, full markdown support).
-    - AR: RTL HTML div. Handles **bold**, LTR-wrapped numbers, and an optional
-          trailing ```json block.
+    - AR: RTL HTML div. Handles **bold**, LTR-wrapped numbers, optional trailing
+          ```json block.
     """
     if lang == "BI":
         parts = content.split("___BI___", 1)
         ar_part = parts[0].strip() if parts else ""
         en_part = parts[1].strip() if len(parts) > 1 else ""
         if ar_part:
-            safe_ar = ar_part.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            safe_ar = safe_ar.replace("\n", "<br>")
+            safe = ar_part.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            safe = safe.replace("\n", "<br>")
             st.markdown(
-                f'<div dir="rtl" style="text-align:right; line-height:1.6;">{safe_ar}</div>',
+                f'<div dir="rtl" style="text-align:right; line-height:1.6;">{safe}</div>',
                 unsafe_allow_html=True,
             )
         if en_part:
@@ -103,21 +171,18 @@ def _render_reply(content: str, lang: str) -> None:
         st.markdown(content)
         return
 
-    # Split out an optional ```json code block at the end of the reply
     code_block = ""
     text_part = content
     if "```json" in content:
         idx = content.index("```json")
         text_part = content[:idx]
-        after = content[idx + 7:]                       # strip the opening ```json
+        after = content[idx + 7:]
         code_block = after.rsplit("```", 1)[0].strip()
 
-    # Convert text to safe HTML: escape special chars, bold, LTR-wrap, newlines
     safe = text_part.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
     safe = _wrap_ltr(safe)
     safe = safe.replace("\n", "<br>")
-
     st.markdown(
         f'<div dir="rtl" style="text-align:right; line-height:1.6;">{safe}</div>',
         unsafe_allow_html=True,
@@ -126,71 +191,217 @@ def _render_reply(content: str, lang: str) -> None:
         st.code(code_block, language="json")
 
 
-# ── session state bootstrap ───────────────────────────────────────────────────
+def _placeholder_for_step(state: dict, lang: str) -> str:
+    """Return input placeholder text based on the current dialogue state."""
+    step        = state.get("step", "greeting")
+    asking_for  = state.get("asking_for")
+    if step in ("booked", "cancelled"):
+        return ("تم الحجز. انقر 'حجز جديد' للبدء من جديد." if lang == "AR"
+                else "Booking complete. Click 'New booking' to start again.")
+    if not state.get("instructor"):
+        return ("اكتب طلبك… مثال: موعد مع د. سارة بكرة الساعة 10"
+                if lang == "AR"
+                else "Type your request… e.g. Book Dr. Khalid next Monday at 10:30")
+    if asking_for == "time" or not state.get("time"):
+        return "مثال: الساعة 11" if lang == "AR" else "e.g. 10:30"
+    if asking_for == "topic" or not state.get("topic"):
+        return "مثال: مراجعة المشروع" if lang == "AR" else "e.g. project review"
+    if asking_for == "student_name" or not state.get("student_name"):
+        return ("اكتب اسمك… مثال: اسمي ريم" if lang == "AR"
+                else "e.g. My name is Sara")
+    if step == "confirm":
+        return ("اكتب «نعم» للتأكيد، أو مثال: غيّر الوقت إلى 11:30"
+                if lang == "AR"
+                else "Type 'yes' to confirm, or e.g. change the time to 11:30")
+    return "اكتب رسالتك هنا…" if lang == "AR" else "Type your message here…"
+
+
+# ── session state init ────────────────────────────────────────────────────────
+
 if "booking_state" not in st.session_state:
     st.session_state.booking_state = new_state()
 if "messages" not in st.session_state:
-    st.session_state.messages = [
-        {"role": "assistant", "content": greeting_bilingual(), "lang": "BI"}
-    ]
+    st.session_state.messages = [{"role": "assistant", "content": greeting_bilingual(), "lang": "BI"}]
 if "done" not in st.session_state:
     st.session_state.done = False
+if "last_changed" not in st.session_state:
+    st.session_state.last_changed = None
+if "suggested_times" not in st.session_state:
+    st.session_state.suggested_times = []
+if "pending_input" not in st.session_state:
+    st.session_state.pending_input = None
+if "confirm_cancel" not in st.session_state:
+    st.session_state.confirm_cancel = False
 
-# Current conversation language — drives sidebar labels and input placeholder.
-_ui_lang = st.session_state.booking_state.get("language", "EN")
+_state   = st.session_state.booking_state
+_ui_lang = _state.get("language", "EN")
 
+# ── apply theme (injects CSS globally) ───────────────────────────────────────
+apply_theme(rtl=(_ui_lang == "AR"))
 
-# ── sidebar: slot state panel ─────────────────────────────────────────────────
+# ── sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.header("بيانات الموعد" if _ui_lang == "AR" else "Booking Slots")
-    state = st.session_state.booking_state
-    slot_labels = _SLOT_LABELS_AR if _ui_lang == "AR" else _SLOT_LABELS_EN
-    for slot, label in slot_labels.items():
-        value = state.get(slot)
+    # 1. State panel
+    slot_labels  = _SLOT_LABELS_AR if _ui_lang == "AR" else _SLOT_LABELS_EN
+    last_changed = st.session_state.last_changed
+    rows: list[str] = []
+    for slot in _REQUIRED_SLOTS:
+        label = slot_labels[slot]
+        value = _state.get(slot)
         if value:
-            st.success(f"**{label}:** {value}")
+            display = _date_with_weekday(value, _ui_lang) if slot == "date" else value
+            status  = "ok"
         else:
-            st.info(f"**{label}:** —")
+            display = None
+            status  = "missing"
+        rows.append(slot_row(label, display, status, changed=(slot == last_changed)))
+    # optional course_code row
+    cc_val = _state.get("course_code")
+    rows.append(slot_row(slot_labels["course_code"], cc_val, "ok" if cc_val else "missing"))
 
-    # Show current dialogue step
-    _step = state.get("step", "greeting")
-    _step_labels = _STEP_LABELS_AR if _ui_lang == "AR" else _STEP_LABELS_EN
-    _step_display = _step_labels.get(_step, _step)
-    _step_header = "الحالة" if _ui_lang == "AR" else "Status"
+    is_booked = _state.get("step") == "booked"
+    render_state_panel(rows, filled=_count_filled(_state), total=5, booked=is_booked)
+
+    # 2. Office-hours box (only once instructor is selected)
+    _instructor = _state.get("instructor")
+    if _instructor:
+        _hours = _office_hours_lines(_instructor, _ui_lang)
+        if _hours:
+            render_office_hours(_instructor, _hours)
+
+    # 3. Action buttons / cancel-confirmation box
     st.divider()
-    st.caption(f"**{_step_header}:** {_step_display}")
+    if st.session_state.confirm_cancel:
+        cancel_q = ("إلغاء الحجز الحالي؟ ستُمسح كل البيانات المُدخَلة."
+                    if _ui_lang == "AR"
+                    else "Cancel the current booking? All entered data will be cleared.")
+        st.warning(cancel_q)
+        col_yes, col_no = st.columns(2)
+        with col_yes:
+            yes_lbl = "نعم، امسح" if _ui_lang == "AR" else "Yes, clear"
+            if st.button(yes_lbl, key="cancel_yes", use_container_width=True):
+                _reset_booking()
+                st.rerun()
+        with col_no:
+            no_lbl = "لا، رجوع" if _ui_lang == "AR" else "No, go back"
+            if st.button(no_lbl, key="cancel_no", use_container_width=True):
+                st.session_state.confirm_cancel = False
+                st.rerun()
+    elif is_booked:
+        new_lbl = "حجز جديد" if _ui_lang == "AR" else "New booking"
+        if st.button(new_lbl, key="sidebar_new", use_container_width=True):
+            _reset_booking()
+            st.rerun()
+    else:
+        col_new, col_cancel = st.columns(2)
+        with col_new:
+            new_lbl = "حجز جديد" if _ui_lang == "AR" else "New booking"
+            if st.button(new_lbl, key="sidebar_new", use_container_width=True):
+                _reset_booking()
+                st.rerun()
+        with col_cancel:
+            cancel_lbl = "إلغاء" if _ui_lang == "AR" else "Cancel"
+            if st.button(cancel_lbl, key="sidebar_cancel", use_container_width=True):
+                st.session_state.confirm_cancel = True
+                st.rerun()
 
-    st.divider()
-    _new_btn = "🗑 حجز جديد" if _ui_lang == "AR" else "🗑 New booking"
-    if st.button(_new_btn, use_container_width=True):
-        st.session_state.booking_state = new_state()
-        st.session_state.messages = [
-            {"role": "assistant", "content": greeting_bilingual(), "lang": "BI"}
-        ]
-        st.session_state.done = False
-        st.rerun()
+    # 4. Technical-info expander (collapsed)
+    expander_lbl = "معلومات تقنية" if _ui_lang == "AR" else "Technical Info"
+    with st.expander(expander_lbl, expanded=False):
+        _today_str  = str(date.today())
+        _model_name = os.environ.get("GEMINI_MODEL", "(not set)")
+        if _ui_lang == "AR":
+            st.caption(f"التاريخ المرجعي: {_today_str}\nالنموذج: {_model_name}\nنسخة الـ prompt: v2")
+        else:
+            st.caption(f"Reference date: {_today_str}\nModel: {_model_name}\nPrompt version: v2")
 
-# ── main: chat window ─────────────────────────────────────────────────────────
-st.title("Mawid — موعد")
-st.caption("Office-hours booking assistant · Umm Al-Qura University")
+# ── main: header + stepper ────────────────────────────────────────────────────
+render_header()
+render_stepper(_step_number(_state.get("step", "greeting")))
 
+# ── chat history ──────────────────────────────────────────────────────────────
+_BOT_AVATAR = LOGO_PATH
 for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
+    _avatar = _BOT_AVATAR if msg["role"] == "assistant" else None
+    with st.chat_message(msg["role"], avatar=_avatar):
         _render_reply(msg["content"], msg.get("lang", "EN"))
 
-# ── input bar ─────────────────────────────────────────────────────────────────
-if st.session_state.done:
-    _done_placeholder = "تم الحجز. انقر 'حجز جديد' للبدء من جديد." if _ui_lang == "AR" else "Booking complete. Click 'New booking' to start again."
-    st.chat_input(_done_placeholder, disabled=True)
+# ── start screen (before first user message) ──────────────────────────────────
+if not _has_user_messages():
+    _instructors = _load_instructors()
+    _greet_lbl = "أو اختر الدكتور:" if _ui_lang == "AR" else "Or choose an instructor:"
+    st.caption(_greet_lbl)
+    _inst_cols = st.columns(len(_instructors))
+    for _i, _inst in enumerate(_instructors):
+        _short = _inst["name"].replace(" (sample)", "")  # e.g. "Dr. Sara"
+        with _inst_cols[_i]:
+            if st.button(_short, key=f"inst_{_i}", use_container_width=True):
+                st.session_state.pending_input = (
+                    f"أبغى موعد مع {_short}" if _ui_lang == "AR"
+                    else f"I want to book with {_short}"
+                )
+                st.rerun()
+    st.caption("أو جرّب مثال:" if _ui_lang == "AR" else "Or try an example:")
+    _examples = [
+        "أبغى موعد مع د. سارة الأحد الجاي الساعة 10 عشان مشروع التخرج",
+        "Book Dr. Khalid next Monday at 10:30 about my project",
+    ]
+    _ex_cols = st.columns(2)
+    for _i, _ex in enumerate(_examples):
+        with _ex_cols[_i]:
+            if st.button(_ex, key=f"ex_{_i}", use_container_width=True):
+                st.session_state.pending_input = _ex
+                st.rerun()
+
+# ── quick replies after suggest: one button per nearest time ──────────────────
+elif _state.get("step") == "suggest":
+    _nearest = st.session_state.get("suggested_times", [])
+    if _nearest:
+        _pick_lbl = "اختر وقتاً متاحاً:" if _ui_lang == "AR" else "Choose an available time:"
+        st.caption(_pick_lbl)
+        _t_cols = st.columns(min(len(_nearest), 4))
+        for _i, _t in enumerate(_nearest):
+            with _t_cols[_i % len(_t_cols)]:
+                if st.button(_t, key=f"time_{_i}", use_container_width=True):
+                    st.session_state.pending_input = _t
+                    st.rerun()
+
+# ── quick replies after confirm: amber Confirm + Edit ─────────────────────────
+elif _state.get("step") == "confirm":
+    _cc1, _cc2 = st.columns(2)
+    with _cc1:
+        _confirm_lbl = "تأكيد الحجز" if _ui_lang == "AR" else "Confirm Booking"
+        if st.button(_confirm_lbl, type="primary", key="btn_confirm", use_container_width=True):
+            st.session_state.pending_input = "نعم" if _ui_lang == "AR" else "yes"
+            st.rerun()
+    with _cc2:
+        _edit_lbl = "تعديل" if _ui_lang == "AR" else "Edit"
+        if st.button(_edit_lbl, key="btn_edit", use_container_width=True):
+            st.session_state.pending_input = ("أبغى أعدل" if _ui_lang == "AR"
+                                              else "I want to change something")
+            st.rerun()
+
+# ── chat input + pending-input resolution ────────────────────────────────────
+_is_done = st.session_state.done
+if _is_done:
+    _done_ph = ("تم الحجز. انقر 'حجز جديد' للبدء من جديد."
+                if _ui_lang == "AR"
+                else "Booking complete. Click 'New booking' to start again.")
+    st.chat_input(_done_ph, disabled=True)
 else:
-    _placeholder = "اكتب رسالتك هنا…" if _ui_lang == "AR" else "Type your message here…"
-    user_input = st.chat_input(_placeholder)
+    _ph = _placeholder_for_step(_state, _ui_lang)
+    _typed = st.chat_input(_ph)
+    _pending = st.session_state.pop("pending_input", None)
+    user_input = (_typed or _pending)
+
     if user_input is not None:
         user_input = user_input.strip()
 
-        # --- input validation (warnings in conversation language) ---
+        # --- input validation (warnings in conversation language, item 39) ---
         if not user_input:
-            _warn = "يرجى كتابة رسالة قبل الإرسال." if _ui_lang == "AR" else "Please type a message before sending."
+            _warn = ("يرجى كتابة رسالة قبل الإرسال."
+                     if _ui_lang == "AR"
+                     else "Please type a message before sending.")
             st.warning(_warn)
             st.stop()
 
@@ -198,31 +409,39 @@ else:
             if _ui_lang == "AR":
                 _warn = f"رسالتك طويلة جداً ({len(user_input)} حرفاً). الحد الأقصى {_MAX_INPUT_CHARS} حرفاً."
             else:
-                _warn = f"Your message is too long ({len(user_input)} characters). Please keep it under {_MAX_INPUT_CHARS} characters."
+                _warn = f"Your message is too long ({len(user_input)} chars). Max {_MAX_INPUT_CHARS}."
             st.warning(_warn)
             st.stop()
 
-        # --- detect language only if the message contains letters ---
-        # Pure numeric/punctuation input (e.g. "10:30") keeps the current language.
+        # --- detect language only if the message contains letters (item 18) ---
         if re.search(r"[A-Za-z؀-ۿ]", user_input):
             lang = detect_language(user_input)
             st.session_state.booking_state["language"] = lang
         else:
             lang = st.session_state.booking_state.get("language", "EN")
 
+        # Clear last_changed before processing the new message
+        st.session_state.last_changed = None
+
         today = str(date.today())
-        # Thread today into state so apply_updates uses the same date as extract()
         st.session_state.booking_state["_today"] = today
 
-        # --- show user message ---
+        # Snapshot of slots before this message (to detect corrections)
+        _old_slots = {s: st.session_state.booking_state.get(s) for s in _REQUIRED_SLOTS}
+
+        # --- show user message immediately ---
         with st.chat_message("user"):
             _render_reply(user_input, lang)
         st.session_state.messages.append({"role": "user", "content": user_input, "lang": lang})
 
         # --- call LLM + run dialogue logic ---
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking…"):
+        _spinner_msg = ("جاري التحقق من المواعيد…"
+                        if lang == "AR"
+                        else "Checking availability…")
+        with st.chat_message("assistant", avatar=_BOT_AVATAR):
+            with st.spinner(_spinner_msg):
                 reply = llm_error(lang)  # default; overwritten on success
+                action: dict = {}
                 try:
                     extraction = extract(
                         user_input,
@@ -230,49 +449,58 @@ else:
                         today,
                         prompt_version="v2",
                     )
-                    intent = extraction["intent"]
+                    intent  = extraction["intent"]
                     updates = extraction["updates"]
 
-                    # apply slot updates (also runs validation)
                     new_booking_state, errors = apply_updates(
                         st.session_state.booking_state, updates
                     )
                     st.session_state.booking_state = new_booking_state
 
-                    # decide next step
-                    action = next_action(
-                        st.session_state.booking_state, intent, errors
-                    )
-
-                    reply = action["reply"]
-                    step = action["step"]
-
-                    # persist step in state so the sidebar can display it
+                    action = next_action(st.session_state.booking_state, intent, errors)
+                    reply  = action["reply"]
+                    step   = action["step"]
                     st.session_state.booking_state["step"] = step
+
+                    # Store nearest times so suggest buttons can render on rerun
+                    if step == "suggest":
+                        st.session_state.suggested_times = action.get("nearest", [])
+                    else:
+                        st.session_state.suggested_times = []
 
                     if step in ("booked", "cancelled"):
                         st.session_state.done = True
 
+                    # Detect which slot changed (for highlight + toast)
+                    _new_slots = {s: st.session_state.booking_state.get(s)
+                                  for s in _REQUIRED_SLOTS}
+                    for _s in _REQUIRED_SLOTS:
+                        if (_old_slots[_s] is not None
+                                and _new_slots[_s] is not None
+                                and _new_slots[_s] != _old_slots[_s]):
+                            st.session_state.last_changed = _s
+                            _slot_lbl = (_SLOT_LABELS_AR if lang == "AR"
+                                         else _SLOT_LABELS_EN)[_s]
+                            st.toast(
+                                f"{'تم تغيير' if lang == 'AR' else 'Updated'} {_slot_lbl}"
+                                f" → {_new_slots[_s]}"
+                            )
+                            break  # highlight at most one slot per turn
+
                 except LLMError as e:
-                    msg = str(e)
-                    # Key / config errors get a specific bilingual message
-                    if "API key" in msg or "GEMINI_MODEL" in msg or "not set" in msg:
-                        reply = key_error(lang)
-                    else:
-                        reply = llm_error(lang)
-                    print(f"[Mawid app] LLMError: {msg}")
+                    _msg = str(e)
+                    reply = key_error(lang) if ("API key" in _msg or "not set" in _msg) else llm_error(lang)
+                    print(f"[Mawid] LLMError: {_msg}")
 
                 except ExtractionError as e:
                     reply = llm_error(lang)
-                    print(f"[Mawid app] ExtractionError: {e}")
+                    print(f"[Mawid] ExtractionError: {e}")
 
-                except Exception as e:
+                except Exception as e:  # item 4 — catch-all, never show traceback
                     reply = llm_error(lang)
-                    print(f"[Mawid app] Unexpected error: {type(e).__name__}: {e}")
+                    print(f"[Mawid] Unexpected error: {type(e).__name__}: {e}")
 
             _render_reply(reply, lang)
 
         st.session_state.messages.append({"role": "assistant", "content": reply, "lang": lang})
-
-        # --- refresh sidebar immediately ---
         st.rerun()

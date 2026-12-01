@@ -62,8 +62,9 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
             nearest = avail.get("nearest", [])
             state["asking_for"] = None
             return {
-                "step":  "suggest",
-                "reply": messages.slot_unavailable(nearest, lang),
+                "step":    "suggest",
+                "reply":   messages.slot_unavailable(nearest, lang),
+                "nearest": nearest,
             }
         booking_id = save_booking(state)
         state["booking_id"] = booking_id
@@ -92,8 +93,9 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
         state["confirmed"] = False
         state["asking_for"] = None
         return {
-            "step":  "suggest",
-            "reply": messages.slot_unavailable(nearest, lang),
+            "step":    "suggest",
+            "reply":   messages.slot_unavailable(nearest, lang),
+            "nearest": nearest,
         }
 
     # --- slot is free: show summary and ask for confirmation ---

@@ -52,6 +52,15 @@ if messages:
     check("Greeting contains English text ('Hello')", "Hello" in content)
     check("Greeting contains Arabic text ('مرحباً')", "مرحباً" in content)
 
+# Header: rendered HTML contains the app name (render_header uses st.markdown unsafe_allow_html)
+all_md_text = " ".join(getattr(elem, "value", str(elem)) for elem in at.markdown)
+check("Header contains app name 'Mawid'", "Mawid" in all_md_text)
+
+# 3 instructor buttons exist on the start screen
+all_btn_labels = [b.label for b in at.button]
+dr_buttons = [lbl for lbl in all_btn_labels if "Dr." in lbl]
+check("3 instructor buttons on start screen", len(dr_buttons) >= 3)
+
 # Summary
 print("\n=== Summary ===")
 passed = sum(1 for _, r in results if r == PASS)
