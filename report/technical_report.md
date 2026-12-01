@@ -14,29 +14,23 @@
 
 ### 1.1 Problem
 
-University students at Umm Al-Qura University frequently need to book office-hours appointments with faculty members. The current process involves manually looking up each instructor's schedule, checking availability by phone or email, and confirming a time — a process that is time-consuming, error-prone, and entirely in free-form Arabic or English communication.
+UQU students must manually look up each instructor's schedule, check availability by phone or email, and confirm a time — a process that is time-consuming, error-prone, and conducted in free-form Arabic or English.
 
-### 1.2 Target Users
+### 1.2 Objective
 
-Undergraduate and graduate students at UQU who wish to book office-hours appointments with faculty members. The system also targets faculty indirectly, by reducing the scheduling burden on instructors.
+Build **Mawid** — a conversational chatbot that guides a student through a multi-turn dialogue to collect all required booking details, validates them against real office-hour schedules, checks availability, and produces a confirmed structured booking record.
 
-### 1.3 Objective
+### 1.3 Why an LLM?
 
-Build a conversational chatbot — **Mawid** — that guides a student through a multi-turn dialogue to collect all required booking details, validates them against real office-hour schedules, checks availability, and produces a confirmed structured booking record.
+A rule-based system would need a separate NLP pipeline per language plus a date parser. An LLM handles three needs in one:
 
-### 1.4 Why an LLM?
+1. **Free-text understanding** in Arabic and English without language switching.
+2. **Relative date resolution** ("الأحد الجاي", "next Monday") using today's date injected into the prompt.
+3. **Multi-language in one model** — a single Gemini model handles both languages in the same conversation.
 
-Three capabilities of the booking task require a language model:
+### 1.4 Track C Requirements
 
-1. **Free-text understanding:** Students express booking requests in natural language across both Arabic and English (e.g., "أبغى أحجز مع الدكتورة سارة", "I need to see Dr. Khalid about my project").
-2. **Relative date resolution:** Students use relative expressions ("الأحد الجاي", "next Monday", "بكرة") that must be mapped to calendar dates. The LLM resolves these using today's date injected into the prompt.
-3. **Multi-language in one model:** A single Gemini model handles Arabic and English input in the same conversation without language switching.
-
-A rule-based system would require a separate NLP pipeline for each language plus a date parser, making maintenance complex and coverage incomplete.
-
-### 1.5 Track C Requirements
-
-Mawid is built for **Track C (Task-Oriented Chatbot)**. The required capabilities are: a full booking flow, at least three required fields collected across turns, state shown in a side panel, missing information and corrections handled without restarting, and a structured result (confirmation summary + JSON booking record with ID).
+Mawid is built for **Track C (Task-Oriented Chatbot)**: full booking flow, ≥3 required fields collected across turns, state shown in a side panel, missing information and corrections handled without restarting, structured result (confirmation summary + JSON booking record with ID).
 
 ---
 
@@ -76,17 +70,7 @@ flowchart LR
 
 ### 2.2 Component Responsibilities
 
-| File | Responsibility |
-|---|---|
-| `app.py` | Streamlit UI: chat window, RTL/LTR rendering, sidebar slot panel, session state |
-| `llm_client.py` | Gemini API wrapper: 30 s timeout, 3 retries on 503, 10-min block + fallback on 429 |
-| `prompts.py` | System prompt templates: v1 (baseline) and v2 (improved with role, context, few-shot) |
-| `extractor.py` | Calls LLM, strips JSON fences, parses and validates the extractor schema |
-| `state.py` | Slot state dict, `apply_updates` with cross-validation of dependent slots |
-| `validators.py` | Per-slot rules: instructor exists, date is future and on correct day, time is on :00/:30 and within office hours, topic/name length, course code format |
-| `policy.py` | `next_action`: decides ask / reask / suggest / confirm / booked / cancelled / redirect |
-| `bookings.py` | `check_availability`: reads office hours + existing bookings; `save_booking`: writes to `bookings_runtime.json` |
-| `messages.py` | All user-facing strings in AR and EN (ask_slot, validation_error, confirmation_summary, booking_confirmed, etc.) |
+The system has three layers: UI (`app.py`), LLM layer (`llm_client.py`, `prompts.py`, `extractor.py`), and dialogue core (`state.py`, `validators.py`, `policy.py`, `bookings.py`, `messages.py`). See Appendix C for the full per-file responsibility table.
 
 ### 2.3 Key Design Decision
 
@@ -102,61 +86,23 @@ flowchart LR
 
 ### 3.1 Dialogue Flow
 
-Mawid follows the task-oriented dialogue model described in Wk9–11 slides 24–32:
-
-1. **Greeting** — bilingual welcome asking for the instructor's name.
-2. **Slot collection** — the bot asks for the next missing required slot (Wk9–11 slide 28: missing slots).
-3. **Validation** — each user message is passed to `extract()`, the LLM returns intent + updates, `apply_updates` validates and cross-validates (Wk9–11 slide 27: slot validation).
-4. **Availability check** — when all required slots are filled, `check_availability` is called.
-5. **Confirmation** — a summary is shown; the user confirms or corrects (Wk9–11 slide 30).
-6. **Correction** — if the user rejects, they specify what to change; only that field is re-validated and re-checked (Wk9–11 slide 29: corrections without restart).
-7. **Booking** — `save_booking` writes the record and returns a unique ID.
+Mawid follows the task-oriented dialogue model (Wk9–11 slides 24–32): greeting → slot collection (ask for next missing slot, slide 28) → validation and cross-validation (`apply_updates`, slide 27) → availability check → confirmation summary (slide 30) → correction without restart (only the changed slot is re-validated, slide 29) → `save_booking` (returns a unique ID).
 
 ### 3.2 Extractor JSON Contract
 
-The LLM always returns exactly this schema (Wk4, slides 37–39: JSON schema):
-
-```json
-{
-  "intent": "provide_info | correction | confirm | reject | cancel | off_topic",
-  "updates": {
-    "instructor": "exact name or null",
-    "date":       "YYYY-MM-DD or null",
-    "time":       "HH:MM or null",
-    "topic":      "string or null",
-    "student_name": "string or null",
-    "course_code":  "string or null"
-  }
-}
-```
-
-`null` means "not mentioned in this message — do not change the existing value." Ambiguous values (e.g., a bare "7" with no AM/PM context) are expected to be returned as `null`; the code then asks a clarifying question. This behaviour is enforced by Rule 3 in the v2 prompt (see Appendix B); v1 does not have this rule and may guess a value.
+The LLM returns a fixed schema with two fields: `intent` (one of six values: provide_info, correction, confirm, reject, cancel, off_topic) and `updates` (one entry per slot: instructor, date, time, topic, student_name, course_code — Wk4 slides 37–39). `null` means "not mentioned; do not change the existing value." Full schema in Appendix B. Ambiguous values (e.g., a bare "7" with no AM/PM) should be returned as `null` per Rule 3 of the v2 prompt; v1 lacks this rule and may guess.
 
 ### 3.3 Slot Validation
 
-`validators.validate_slot()` enforces (Wk4, slide 40–41):
-
-- **instructor:** must exactly match a name in `instructors.json`.
-- **date:** must be a future date (YYYY-MM-DD), on one of the instructor's office-hour days.
-- **time:** must be HH:MM, on the hour or half-hour (:00/:30), within the instructor's office-hour window on the given date.
-- **topic:** 5–200 characters.
-- **student_name:** 2–60 characters, no digits.
-- **course_code:** optional; if provided, must match the pattern `[A-Za-z]{2,4}\d{3,4}`.
-
-Cross-validation in `apply_updates` (Wk9–11 slide 27): if the instructor changes, the existing date is re-validated (the new instructor may not have office hours on that day); if the date changes, the existing time is re-validated.
+`validators.validate_slot()` enforces (Wk4 slides 40–41): instructor must exactly match a name in `instructors.json`; date must be a future YYYY-MM-DD on a valid office-hour day; time must be HH:MM on :00/:30 within the instructor's window; topic 5–200 chars; student_name 2–60 chars, no digits; course_code optional (`[A-Za-z]{2,4}\d{3,4}`). Cross-validation in `apply_updates` (Wk9–11 slide 27) re-validates the existing date when the instructor changes, and re-validates the time when the date changes.
 
 ### 3.4 LLM Client and Reliability
 
-`llm_client.call_llm()` implements:
-
-- **30-second timeout** per request (`HttpOptions(timeout=30000)` — milliseconds in the google-genai SDK).
-- **503/transport errors:** up to 3 attempts with 1 s / 2 s back-off.
-- **429 rate limit:** no retry on primary; immediately blocks primary for 10 minutes and falls back to `GEMINI_FALLBACK_MODEL` (gemini-3.5-flash-lite), then `GEMINI_FALLBACK_MODEL_2` (gemini-3.1-flash-lite).
-- **404 (model unavailable):** logged and falls back. `gemini-2.5-flash` returns 404 for new API keys; this is handled transparently.
+`llm_client.call_llm()` enforces a 30-second timeout per request; retries up to three times on 503 (1 s / 2 s back-off); on 429 immediately blocks the primary model for 10 minutes and falls back to `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`. `gemini-2.5-flash` returns 404 for new API keys and falls back transparently.
 
 ### 3.5 Bilingual Support
 
-Language is detected on each turn: Arabic Unicode letters present → AR, else EN (Wk2: Arabic tokens and multilingual handling). The detected language is stored in `state["language"]` and passed to all message functions in `messages.py`, which return the correct version. The Streamlit UI renders AR replies in an RTL HTML div with dates and times wrapped in `<span dir="ltr">` to prevent character reversal; EN replies use standard markdown.
+Language is detected per turn (Arabic Unicode letters → AR, else EN; Wk2). All reply strings are in `messages.py` with AR/EN versions. AR replies are rendered in an RTL HTML div; LTR spans prevent date/time reversal.
 
 ### 3.6 Privacy and Responsible AI
 
@@ -181,48 +127,36 @@ v1 has no role framing, no instructor list, no few-shot examples, and no `asking
 
 ### 4.2 Prompt v2 (Improved)
 
-v2 applies structured prompt engineering techniques from the course (Wk4 slides 18, 21–23, 25–30):
+v2 applies four key techniques from the course (full prompt text in Appendix B):
 
-| Technique | Implementation |
-|---|---|
-| **Role + Task + Format** (Wk4 slide 18) | `## ROLE`, `## TASK`, `## OUTPUT FORMAT` sections |
-| **Context / constraints** | Instructor list with office hours; today's date and next-day shortcuts |
-| **Delimiters** (Wk4 slide 21–23) | `##` section headers separate role, task, context, format, rules, examples |
-| **Structured output** (Wk4 slide 25–30) | Explicit JSON schema with field-level descriptions |
-| **Few-shot examples** (Wk3 slides 21–31) | Four examples: Arabic multi-slot, English with topic, correction, confirm |
-| **Null-on-ambiguity rule** | Rule 3: bare "7" with no AM/PM context → null for time |
-| **Correction rule** | Rule 4: intent = "correction"; only changed fields in updates |
-| **asking_for hint** (Wk9–11 slide 28) | Rule 11: if `[Bot just asked for: X]` is in state, treat short plain answers as slot X value, not off_topic |
-| **Instructor names** | Rule 9: use exact names from the list; unrecognised names → null |
-| **Relative date resolution** | Rule 1–2: today's date injected; "بكرة/tomorrow" and "الأحد الجاي/next Sunday" pre-computed |
+- **Role + Task + Format** (Wk4 slide 18): `## ROLE`, `## TASK`, `## OUTPUT FORMAT`, `## RULES`, `## EXAMPLES` sections with `##` delimiters (Wk4 slides 21–23).
+- **Context injection**: instructor list with office hours (Rule 9: use exact names → enables name normalization); today's date + pre-computed 7-day table for relative date resolution (Rules 1–2).
+- **Null-on-ambiguity** (Rule 3): bare "7" with no AM/PM → `null`; v1 omits this rule and guesses.
+- **asking_for hint** (Rule 11, Wk9–11 slide 28): if the state shows `[Bot just asked for: X]`, short answers are classified as the value for slot X, not `off_topic`. An earlier v2 (before Rule 11) misclassified a topic answer as `off_topic` in rehearsal; v2 was corrected iteratively (Wk4 slide 48, prompt versioning).
 
-The `asking_for` state field (Rule 11) was added during iterative development of v2. An earlier version of v2 (before Rule 11) classified "I need help with my final project" as `off_topic` in a rehearsal run, because the prompt contained no indication that the bot had just requested the topic. v2 was improved by adding the state hint and Rule 11; v1 was kept unchanged as the baseline. This illustrates that v2 was developed through prompt versioning (Wk4 slide 48), not in a single step.
+Four few-shot examples (Wk3 slides 21–31) cover Arabic multi-slot, English with topic, correction, and confirm.
 
 ### 4.3 Comparison Results
 
-**Run date:** 2026-12-01. Model: `gemini-3.5-flash-lite` (primary 503 → 429).  
-**Pass criteria:** v1 is tested on what it *can* extract (instructor not null, correct time); v2 on what it *should* extract (exact instructor name from the list, all slots, null on ambiguity). C5 uses the same criterion for both. Full raw outputs in `evaluation/prompt_comparison.md`.
+**Run date:** 2026-12-01. Model: `gemini-3.5-flash-lite`.  
+**Pass criterion (same for v1 and v2):** extracted instructor name must exactly match `instructors.json`; time must be `null` for ambiguous input (no AM/PM). Applied post-hoc to saved raw outputs — no new API calls. Full outputs in `evaluation/prompt_comparison.md`.
 
 | Input | Description | v1 | v2 |
 |---|---|---|---|
-| C1 | Arabic — all slots in one message | 1/1 PASS† | 1/1 PASS |
-| C2 | English — instructor + date + time | 1/1 PASS† | 1/1 PASS |
-| C3 | Short answer after bot asked for topic | 3/3 PASS | 3/3 PASS |
-| C4 | Correction — change time to 10:30 | 1/1 PASS | 1/1 PASS |
-| C5 | Ambiguous time — bare "الساعة 7" | 1/1 **FAIL** | 1/1 PASS |
-| C6 | Relative day — "الأحد الجاي" | 1/1 PASS | 1/1 PASS |
+| C1 | Arabic — all slots in one message | **FAIL** | PASS |
+| C2 | English — instructor + date + time | **FAIL** | PASS |
+| C3 | Short answer after asking for topic (3 runs) | 3/3 PASS | 3/3 PASS |
+| C4 | Correction — change time to 10:30 | PASS | PASS |
+| C5 | Ambiguous time — "الساعة 7" | **FAIL** | PASS |
+| C6 | Relative day — "الأحد الجاي" | PASS | PASS |
 
-*† v1 C1/C2 passes the loose criterion (instructor not null, time matches) but returns shorthand names that would fail the app's validator in production (see below).*
+**Overall: v1 3/6, v2 6/6.**
 
-**Key observations:**
+**C1/C2 — Instructor name normalization.** v1 returned `"د.سارة"` and `"Dr. Khalid"` — the user's shorthand forms — which fail `validate_slot("instructor")` in the app (exact match required). v2 returned `"Dr. Sara (sample)"` and `"Dr. Khalid (sample)"` due to Rule 9 (use names exactly as listed).
 
-**C1/C2 — Instructor name normalization (practical failure in production).** v1 returned `instructor="د.سارة"` (C1) and `"Dr. Khalid"` (C2) — the user's shorthand forms. These pass the loose comparison criterion (not null) but would fail `validate_slot("instructor", ...)` in the app, since an exact match to `instructors.json` is required. v2 returned `"Dr. Sara (sample)"` and `"Dr. Khalid (sample)"` because the instructor list is in the prompt and Rule 9 instructs: *use names exactly as listed*.
+**C5 — Ambiguous time.** v1 guessed `19:00` for `"الساعة 7"` (no AM/PM). v2 returned `null` per Rule 3. Note: in T4 turn 3 of the official test run, v2 also guessed (`07:00`) — Rule 3 is not 100% reliable (LLM non-determinism).
 
-**C5 — Ambiguous time (clearest v2 advantage).** v1 returned `time="19:00"` for `"الساعة 7"` (bare 7, no AM/PM context), making a PM guess. v2 returned `time=null` per Rule 3 (null-on-ambiguity), which is the correct behaviour: the code then asks the user to clarify. Note that in T4 turn 3 of the official test run, v2 returned `07:00` for the same input — this shows Rule 3 is not perfectly reliable and varies run to run (LLM non-determinism).
-
-**C3/C4/C6 — No measurable difference.** Both versions handled these cases correctly. C3 (short-answer classification) passed 3/3 for both; without Rule 11, an earlier v2 version failed this scenario, so v2's Rule 11 provides a safety net even when not needed here.
-
-**Overall:** v2 outperforms v1 in two ways: (1) exact instructor name normalization (critical for the validator) and (2) null-on-ambiguity for time (reduces incorrect guesses). The comparison was run on `gemini-3.5-flash-lite` due to primary model unavailability; results may differ on `gemini-3.8-flash`.
+**C3/C4/C6 — No measurable difference.** Both versions passed; v2's Rule 11 provides a safety net for C3 that is not captured in a single run.
 
 ---
 
@@ -257,33 +191,19 @@ Five tests cover the main scenarios:
 
 **Discussion of failures:**
 
-**T1 Turn 5 (test criterion error, not an app bug):** The updated test script records all five intermediate T1 turns. Turns 1–4 expect `step=ask`; turn 5 (input: "Sara Mohammed") was recorded with the same criterion, but all five required slots were now filled, so the app correctly transitioned to `step=confirm`. The app behaved correctly; the test criterion was wrong for this turn. The fix is applied to `tests/run_tests.py` (turn 5 now expects `step=confirm`). A re-run with the corrected script would show 22/23 PASS.
+**T1 Turn 5 (test criterion error, not an app bug):** Turn 5 (input: "Sara Mohammed") fills the last required slot, so the app correctly transitioned to `step=confirm`. The test criterion expected `step=ask` for all intermediate turns — wrong for the last one. The fix is in `tests/run_tests.py` (turn 5 now expects `step=confirm`); a re-run would show 22/23 PASS.
 
-**T4 Turn 3 (LLM non-determinism):** `gemini-3.5-flash-lite` returned `time="07:00"` for `"الساعة 7"` (7 o'clock, no AM/PM context), ignoring Rule 3 of the v2 prompt (null-on-ambiguity). This is LLM non-determinism — the rule was present but not followed on this call. T4 turn 4 still passed (07:00 was correctly rejected by the validator as outside Dr. Sara's Sunday hours). **Improvement:** When `time=null` due to ambiguity (not simply missing), `policy.next_action` should ask a targeted clarifying question: "Did you mean 7 AM (07:00) or 7 PM (19:00)?" rather than re-asking for the next missing slot. This would also reduce LLM pressure to guess, since the user confirms the AM/PM directly.
+**T4 Turn 3 (LLM non-determinism):** `gemini-3.5-flash-lite` returned `time="07:00"` for `"الساعة 7"` (no AM/PM), ignoring Rule 3 (null-on-ambiguity). T4 turn 4 still passed (07:00 rejected by the validator). **Improvement:** Add a `clarifying_time` step in `policy.py` that asks "Did you mean 7 AM (07:00) or 7 PM (19:00)?" when the time slot is ambiguous, rather than re-asking for the next missing slot.
 
-**Run history:**
-
-| Run | Date | Code state | Checks | Result |
-|---|---|---|---|---|
-| Run 1 (history) | 2026-11-25 | Before B7-B10 fixes | 18 | 18/18 PASS |
-| Run 2 (incomplete) | 2026-11-30 | After fixes | Partial | 3 PASS, rest HTTP 504 |
-| **Run 3 (official)** | **2026-12-01** | **After all fixes** | **23** | **21/23 PASS** |
+A prior run (2026-11-25) returned 18/18 PASS on a smaller 18-check script before the B7-B10 fixes; a 2026-11-30 attempt halted by HTTP 504 after 3 checks. The 2026-12-01 run is the first complete run on the fixed code.
 
 ### 5.3 Manual Browser Testing
 
-In addition to the scripted tests, two manual sessions were run in the Streamlit browser UI on 2026-11-25 to verify the visual rendering, RTL layout, and sidebar state display.
+Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layout, and sidebar state.
 
-**Session A — Arabic, office-hours error then success (booking MWD-20261129-0001):**  
-The user asked to book Dr. Sara on Monday ("الدكتورة سارة يوم الاثنين"). The bot responded in Arabic with an office-hours error (Dr. Sara has no office hours on Monday). The user corrected to Sunday with a full message including all five required fields; the bot showed a bilingual confirmation summary with RTL layout and correct slot values in the sidebar. After the user confirmed ("نعم"), the booking was saved as MWD-20261129-0001 and the JSON record appeared in the chat.
+**Session A (Arabic):** Attempting Dr. Sara on Monday returned an Arabic office-hours error; correcting to Sunday produced a bilingual confirmation summary with RTL layout. Booking confirmed as MWD-20261129-0001. *[Figure A — placeholder]*
 
-> *[Figure A — placeholder: screenshot of Arabic confirmation summary with RTL layout]*
-
-**Session B — English, time correction then confirm (booking MWD-20261207-0001):**  
-The user asked to book Dr. Khalid on Monday December 7 at 09:00. The bot replied with a validation error (Dr. Khalid's Monday hours start at 10:00; 09:00 is outside the window). The user corrected to 10:30; the bot asked for the remaining slots (topic, name) over two more turns, then showed the confirmation summary. After confirming, the booking was saved as MWD-20261207-0001.
-
-> *[Figure B — placeholder: screenshot of English slot validation error message]*
-
-Both sessions confirmed correct bilingual rendering, RTL/LTR switching, slot state display in the sidebar, and graceful validation error handling.
+**Session B (English):** Attempting Dr. Khalid at 09:00 on Monday returned an English validation error (hours start at 10:00); correcting to 10:30 completed the flow. Booking confirmed as MWD-20261207-0001. *[Figure B — placeholder]*
 
 ---
 
@@ -291,21 +211,22 @@ Both sessions confirmed correct bilingual rendering, RTL/LTR switching, slot sta
 
 ### 6.1 Limitations
 
-1. **Free-tier rate limits:** The Gemini free tier applies per-minute quotas (429). Long test sessions may exhaust the quota; the app falls back automatically but a full run may still require spacing.
-2. **LLM non-determinism:** The model occasionally returns unexpected intent labels or null for a clearly stated slot. v2 prompt improvements (few-shot, explicit rules) reduce this but do not eliminate it.
-3. **Local deployment only:** No hosting or authentication — requires a local Python environment.
-4. **Sample instructors:** The three instructors and their schedules are fictional. A production system would integrate with a real faculty directory.
-5. **No conversation history in prompt:** The LLM sees only the current message plus the current slot state summary — not the full conversation history. This is intentional (cost and context) but means the bot cannot reference what was said two turns ago.
+1. **Free-tier rate limits:** The Gemini free tier applies per-minute quotas (429). The fallback chain handles this automatically, but long sessions may still require spacing between runs.
+2. **LLM non-determinism:** The model occasionally breaks explicit rules (e.g., Rule 3 null-on-ambiguity was violated in T4 turn 3). v2 improvements reduce but do not eliminate this.
+3. **Ambiguous time not clarified:** When the user says "الساعة 7" with no AM/PM context, the current system asks for the next missing slot rather than asking "7 AM or 7 PM?" specifically. This is a known limitation; a future `clarifying_time` step in `policy.py` would address it.
+4. **Local deployment only:** No hosting or authentication — requires a local Python 3.11 environment.
+5. **Sample instructors only:** The three instructors and their schedules are fictional; a production system would integrate with a real faculty directory.
+6. **No full conversation history in prompt:** The LLM sees only the current message plus the slot state summary, not prior turns. Intentional for cost and context reasons.
 
 ### 6.2 Responsible AI
 
-| Risk | Implemented Mitigation |
-|---|---|
-| **Saving incorrect booking data** | Explicit confirmation step before `save_booking()` is called. `state["confirmed"]` is reset to `False` on any error or correction, requiring a fresh confirmation after every change. Availability is re-checked in the confirm branch immediately before saving (`policy.py:next_action`). |
-| **Collecting unnecessary personal data** | Input validation rejects student IDs and phone numbers; only name (required) and course code (optional) are stored (`validators.py:validate_slot` for `student_name` — no digits allowed, 2–60 chars). |
-| **LLM producing invalid booking records** | All slot values are re-validated by `validators.validate_slot` before being saved — the LLM output is never trusted directly (`state.py:apply_updates`). |
-| **LLM resolving relative dates incorrectly** | v2 injects a pre-computed 7-day date table into the prompt, removing date arithmetic from the LLM. The LLM looks up the date from the table rather than computing it (`prompts.py:_week_dates_table`). |
-| **Prompt injection via user message** | Extractor output is validated before use: `intent` must be one of six allowed values; slot values must pass `validate_slot`. An injected fake instructor name fails the exact-match check; a fake date is rejected if past or on a wrong day (`extractor.py:_parse_response`, `state.py:apply_updates`). |
+| Risk | Mitigation | Code reference |
+|---|---|---|
+| Saving incorrect booking data | Explicit confirmation step; `confirmed` reset on any error or correction; availability re-checked before `save_booking()`. | `policy.py:next_action` |
+| Collecting unnecessary personal data | No student ID or phone number; `validate_slot("student_name")` rejects values containing digits. | `validators.py` |
+| LLM producing invalid records | All LLM-returned slot values pass `validate_slot` before being stored — LLM output never trusted directly. | `state.py:apply_updates` |
+| Relative-date errors | v2 injects a pre-computed 7-day date table; LLM looks up dates rather than computing them. | `prompts.py:_week_dates_table` |
+| Prompt injection | `intent` validated against six allowed values; all slot values pass `validate_slot` before use. | `extractor.py:_parse_response` |
 
 ### 6.3 Conclusion
 
@@ -349,7 +270,7 @@ All members contributed to the design discussions and the final presentation.
 | T1 | Turn 2 | "Monday December 7" | step=ask | step=ask | PASS |
 | T1 | Turn 3 | "10:30" | step=ask | step=ask | PASS |
 | T1 | Turn 4 | "I need help with my final project" | step=ask | step=ask | PASS |
-| T1 | Turn 5 | "Sara Mohammed" | step=confirm (all slots) | step=confirm | **FAIL** *(test criterion listed ask — see §5.2)* |
+| T1 | Turn 5 | "Sara Mohammed" | step=ask *(criterion used in official run — wrong for this turn; see §5.2)* | step=confirm | **FAIL** |
 | T1 | Final step | "Yes" | step=booked, booking_id | step=booked, ID=MWD-20261207-0001 | PASS |
 | T1 | Slots | All turns | instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30 | Dr. Khalid (sample), 2026-12-07, 10:30 | PASS |
 | T2 | Arabic all-slots step | "أبغى أحجز مع د.سارة…" | step=confirm, all slots filled | step=confirm, Dr. Sara, 2026-11-29, 09:00 | PASS |
@@ -477,3 +398,19 @@ Output: {"intent":"confirm","updates":{"instructor":null,"date":null,
 ```
 
 *The full runtime-generated prompt (with real dates filled in) is printed to the terminal when `run_prompt_comparison.py` is executed.*
+
+---
+
+## Appendix C — Component Responsibility Table
+
+| File | Layer | Responsibility |
+|---|---|---|
+| `app.py` | UI | Streamlit interface: input validation, language detection, RTL/LTR rendering, sidebar slot state, new-booking button |
+| `llm_client.py` | LLM | Sends prompts to Gemini; enforces 30 s timeout; retries on 503 (3×); falls back primary → gemini-3.5-flash-lite → gemini-3.1-flash-lite on 429/404 |
+| `prompts.py` | LLM | Builds v1 and v2 system prompts; injects today's date, 7-day week table, instructor list, slot state summary, and `asking_for` hint |
+| `extractor.py` | LLM | Calls `llm_client`, strips JSON fences, parses extractor schema, retries once on invalid JSON, validates intent against allowed list |
+| `state.py` | Dialogue | Holds the slot dict; calls `validate_slot` for each update; cross-validates date/time when instructor changes; normalises date to YYYY-MM-DD and time to HH:MM |
+| `validators.py` | Dialogue | Per-slot validation rules: instructor exact match, future date, office-hour day, :00/:30 time within hours, topic/name length, no digits in name, optional course code format |
+| `policy.py` | Dialogue | Determines next dialogue step (ask, reask, suggest, confirm, booked, cancelled, redirect); resets `confirmed` on errors/corrections; re-checks availability before saving |
+| `bookings.py` | Dialogue | Reads/writes `data/bookings.json`; `check_availability` returns True/False + nearest free :00/:30 slots; `save_booking` generates booking ID and appends record |
+| `messages.py` | Dialogue | All user-facing strings with AR and EN versions; reply builder selects by detected language |

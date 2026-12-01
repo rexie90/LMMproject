@@ -1,21 +1,25 @@
 # Mawid — Prompt v1 vs v2 Comparison
 
-**Run date:** 2026-11-25  
-**Model:** see terminal output (primary/fallback as available)  
+**Run date:** 2026-12-01  
+**Model:** `gemini-3.5-flash-lite` (primary 503 → 429; fallback used for all calls)  
 **Prompt versions:** v1 = simple baseline; v2 = Role+Task+Format + instructor list + week dates + few-shot + Rule 11
+
+**Pass criterion (same for v1 and v2):** The extracted instructor name must exactly match a name in `instructors.json`; time must be null when the input is ambiguous (no AM/PM context); all other extracted values must pass the app's validators. Applied post-hoc to the saved raw outputs — no new API calls.
 
 ---
 
 ## Summary
 
-| Input | Description | v1 (runs passed) | v2 (runs passed) |
+| Input | Description | v1 | v2 |
 |---|---|---|---|
-| C1 | Arabic — all slots in one message | 1/1 (PASS) | 1/1 (PASS) |
-| C2 | English — instructor + date + time + topic | 1/1 (PASS) | 1/1 (PASS) |
+| C1 | Arabic — all slots in one message | **FAIL** | PASS |
+| C2 | English — instructor + date + time + topic | **FAIL** | PASS |
 | C3 | Short answer after bot asked for topic (3 runs for consistency) | 3/3 (PASS) | 3/3 (PASS) |
-| C4 | Correction — change time to 10:30 | 1/1 (PASS) | 1/1 (PASS) |
-| C5 | Ambiguous time — bare 7 with no AM/PM | 0/1 (FAIL) | 1/1 (PASS) |
-| C6 | Relative day — Arabic next Sunday | 1/1 (PASS) | 1/1 (PASS) |
+| C4 | Correction — change time to 10:30 | PASS | PASS |
+| C5 | Ambiguous time — bare 7 with no AM/PM | **FAIL** | PASS |
+| C6 | Relative day — Arabic next Sunday | PASS | PASS |
+
+**Overall: v1 3/6, v2 6/6**
 
 ---
 
@@ -40,7 +44,7 @@
 }
 ```
 **Parsed:** intent=`provide_info`, updates=`{"instructor": "د.سارة", "date": "2026-11-29", "time": "09:00", "topic": "مشروع التخرج", "student_name": "ريم الشمري"}`  
-**Pass:** YES
+**Pass:** NO — `instructor="د.سارة"` is not in `instructors.json`; exact name `"Dr. Sara (sample)"` required.
 
 ### v2 Result
 **Raw output:**
@@ -83,7 +87,7 @@
 }
 ```
 **Parsed:** intent=`provide_info`, updates=`{"instructor": "Dr. Khalid", "date": "2026-11-30", "time": "10:30", "topic": "project"}`  
-**Pass:** YES
+**Pass:** NO — `instructor="Dr. Khalid"` is not in `instructors.json`; exact name `"Dr. Khalid (sample)"` required.
 
 ### v2 Result
 **Raw output:**

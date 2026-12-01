@@ -117,20 +117,19 @@ Yes
 - Null-on-ambiguity rule (Rule 3)
 - `asking_for` hint (Rule 11): when bot asked for a specific slot, short plain answers are classified as that slot's value, not off_topic
 
-**Comparison run (2026-12-01): v1 = 5/6 PASS, v2 = 6/6 PASS. Single clear v2 advantage: C5.**
+**Comparison run (2026-12-01): v1 = 3/6, v2 = 6/6.**  
+*Criterion (same for both): extracted instructor name must exactly match `instructors.json`; time must be null for ambiguous input (no AM/PM). Applied post-hoc to saved raw outputs — no new API calls.*
 
 | Case | Description | v1 | v2 |
 |---|---|---|---|
-| C1 | Arabic all-slots | PASS† | PASS |
-| C2 | English instructor+time | PASS† | PASS |
+| C1 | Arabic all-slots | **FAIL** ("د.سارة" ≠ exact name) | PASS |
+| C2 | English instructor+time | **FAIL** ("Dr. Khalid" ≠ exact name) | PASS |
 | C3 | Short answer (topic) × 3 | 3/3 | 3/3 |
 | C4 | Correction (time) | PASS | PASS |
 | C5 | Ambiguous "الساعة 7" | **FAIL** (guessed 19:00) | PASS (null) |
 | C6 | Relative day | PASS | PASS |
 
-*†v1 returns shorthand names ("Dr. Khalid", "د.سارة") that pass the loose test criterion but would fail the app's validator (exact name required). v2 returns exact names from the list.*
-
-**Key improvement:** v2 returns null for ambiguous time (Rule 3) where v1 guesses; v2 normalises instructor names (Rule 9) where v1 uses the user's shorthand. Rule 11 (`asking_for` hint) provides additional safety for short topic answers.
+**Key improvement:** v2 uses Rule 9 (exact instructor names from the list in context) and Rule 3 (null on ambiguous time). v1 lacks the instructor list in context and returns user shorthand or guesses — both fail the app's validator.
 
 **[Show evaluation/prompt_comparison.md for full raw outputs]**
 
