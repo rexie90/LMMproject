@@ -47,7 +47,7 @@ client = genai.Client(api_key=api_key)
 try:
     response = client.models.generate_content(model=model, contents="Reply with exactly: OK")
     print("   LIVE CALL OK - the model replied:", (response.text or "").strip()[:40])
-    print("\nAll checks passed. Environment is ready for Mawid.")
+    print("\nAll checks passed. Environment is ready for Mawidak.")
 except errors.APIError as e:
     text = str(e)
     print(f"   Live call FAILED with HTTP {e.code}")

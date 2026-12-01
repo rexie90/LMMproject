@@ -1,4 +1,4 @@
-# Mawid — Architecture
+# Mawidak — Architecture
 
 ## Component Diagram
 

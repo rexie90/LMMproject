@@ -1,6 +1,6 @@
-# Mawid — موعد
+# موعدك · Mawidak
 
-**Mawid** (Arabic for "appointment") is a bilingual, multi-turn chatbot that books a university student an office-hours appointment with a faculty member and produces a structured booking record. Built for CS4509 – Special Topics I: LLM Applications at Umm Al-Qura University.
+**Mawidak** (Arabic for "your appointment") is a bilingual, multi-turn chatbot that books a university student an office-hours appointment with a faculty member and produces a structured booking record. Built for CS4509 – Special Topics I: LLM Applications at Umm Al-Qura University.
 
 ## Features
 
@@ -76,10 +76,10 @@ Open [http://localhost:8501](http://localhost:8501) in your browser.
 The app uses a custom visual theme defined in:
 - `.streamlit/config.toml` — sets the four Streamlit base colors (ink `#14213d`, amber `#e8a317`, page `#f5f5f2`, sidebar `#e6e8ee`).
 - `src/theme.py` — injects Readex Pro font, chat-bubble colors, the amber confirm button, and HTML helpers for the header, step indicator, state panel, and office-hours box.
-- `assets/mawid-mark.png` / `.svg` — the Mawid calendar-mark logo (256×256 PNG used as page icon and bot avatar; SVG committed for reference).
+- `assets/mawidak-mark.png` / `.svg` — the Mawidak calendar-mark logo (256×256 PNG used as page icon and bot avatar; SVG committed for reference).
 
 **UI features:**
-- **Start screen:** one button per instructor (from `instructors.json`) + two example messages — click any to send it as your first message.
+- **Start screen:** one button per instructor (from `instructors.json`) + three example messages — click any to send it as your first message.
 - **Step indicator:** three-step progress bar under the header (1 Collecting → 2 Confirm → 3 Booked).
 - **Quick-reply buttons:** after a slot conflict, one button per suggested free time; after the confirmation summary, an amber **Confirm Booking** button and an **Edit** button.
 - **Slot highlight + toast:** when a previously filled slot is corrected, that row is highlighted amber in the sidebar and a toast notification appears.
@@ -111,8 +111,8 @@ LMMproject/           ← local folder name after git clone (repo name typo, kep
 ├── .streamlit/
 │   └── config.toml       # Streamlit theme: ink/amber/page colors
 ├── assets/
-│   ├── mawid-mark.svg    # Mawid calendar-mark logo (SVG source)
-│   └── mawid-mark.png    # Same logo as 256×256 PNG (page icon + bot avatar)
+│   ├── mawidak-mark.svg  # Mawidak calendar-mark logo (SVG source)
+│   └── mawidak-mark.png  # Same logo as 256×256 PNG (page icon + bot avatar)
 ├── src/
 │   ├── app.py            # Streamlit UI: header, stepper, chat, quick-reply buttons, sidebar
 │   ├── theme.py          # Visual identity: CSS, font, bubble colors, HTML helpers

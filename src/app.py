@@ -30,16 +30,19 @@ from src.state import apply_updates, new_state
 from src.theme import (
     LOGO_PATH,
     apply_theme,
+    error_card_html,
     render_header,
     render_office_hours,
     render_state_panel,
     render_stepper,
+    saved_card_html,
     slot_row,
+    summary_card_html,
 )
 
 # ── page config (must be the first st call) ───────────────────────────────────
 st.set_page_config(
-    page_title="Mawid — موعد",
+    page_title="موعدك · Mawidak",
     page_icon=LOGO_PATH,
     layout="wide",
 )
@@ -196,8 +199,7 @@ def _placeholder_for_step(state: dict, lang: str) -> str:
     step        = state.get("step", "greeting")
     asking_for  = state.get("asking_for")
     if step in ("booked", "cancelled"):
-        return ("تم الحجز. انقر 'حجز جديد' للبدء من جديد." if lang == "AR"
-                else "Booking complete. Click 'New booking' to start again.")
+        return "ابدأ حجز جديد…" if lang == "AR" else "Start a new booking…"
     if not state.get("instructor"):
         return ("اكتب طلبك… مثال: موعد مع د. سارة بكرة الساعة 10"
                 if lang == "AR"
@@ -214,6 +216,42 @@ def _placeholder_for_step(state: dict, lang: str) -> str:
                 if lang == "AR"
                 else "Type 'yes' to confirm, or e.g. change the time to 11:30")
     return "اكتب رسالتك هنا…" if lang == "AR" else "Type your message here…"
+
+
+# ── card helpers ─────────────────────────────────────────────────────────────
+
+def _build_summary_fields(state: dict, lang: str) -> dict[str, str]:
+    """Build ordered {label: value} dict for summary and saved cards."""
+    if lang == "AR":
+        fields: dict[str, str] = {
+            "الدكتور/ة":   state.get("instructor") or "",
+            "التاريخ":     _date_with_weekday(state.get("date", ""), lang),
+            "الوقت":       state.get("time") or "",
+            "الموضوع":     state.get("topic") or "",
+            "الاسم":       state.get("student_name") or "",
+        }
+        if state.get("course_code"):
+            fields["رمز المادة"] = state["course_code"]
+    else:
+        fields = {
+            "Instructor": state.get("instructor") or "",
+            "Date":       _date_with_weekday(state.get("date", ""), lang),
+            "Time":       state.get("time") or "",
+            "Topic":      state.get("topic") or "",
+            "Name":       state.get("student_name") or "",
+        }
+        if state.get("course_code"):
+            fields["Course"] = state["course_code"]
+    return fields
+
+
+def _extract_json_str(reply: str) -> str:
+    """Extract the raw JSON string from a booking_confirmed reply."""
+    if "```json" in reply:
+        idx = reply.index("```json")
+        after = reply[idx + 7:]
+        return after.rsplit("```", 1)[0].strip()
+    return ""
 
 
 # ── session state init ────────────────────────────────────────────────────────
@@ -324,7 +362,18 @@ _BOT_AVATAR = LOGO_PATH
 for msg in st.session_state.messages:
     _avatar = _BOT_AVATAR if msg["role"] == "assistant" else None
     with st.chat_message(msg["role"], avatar=_avatar):
-        _render_reply(msg["content"], msg.get("lang", "EN"))
+        if msg["role"] == "user":
+            st.markdown('<span class="mw-user" style="display:none"></span>',
+                        unsafe_allow_html=True)
+            _render_reply(msg["content"], msg.get("lang", "EN"))
+        elif "html" in msg:
+            if "correction_text" in msg:
+                _render_reply(msg["correction_text"], msg.get("lang", "EN"))
+            st.markdown(msg["html"], unsafe_allow_html=True)
+            if msg.get("json_code"):
+                st.code(msg["json_code"], language="json")
+        else:
+            _render_reply(msg["content"], msg.get("lang", "EN"))
 
 # ── start screen (before first user message) ──────────────────────────────────
 if not _has_user_messages():
@@ -343,10 +392,11 @@ if not _has_user_messages():
                 st.rerun()
     st.caption("أو جرّب مثال:" if _ui_lang == "AR" else "Or try an example:")
     _examples = [
-        "أبغى موعد مع د. سارة الأحد الجاي الساعة 10 عشان مشروع التخرج",
+        "موعد مع د. سارة بكرة الساعة 10 عشان سؤال في الواجب",
         "Book Dr. Khalid next Monday at 10:30 about my project",
+        "I need to meet Dr. Lama next Thursday at 11 about my code",
     ]
-    _ex_cols = st.columns(2)
+    _ex_cols = st.columns(3)
     for _i, _ex in enumerate(_examples):
         with _ex_cols[_i]:
             if st.button(_ex, key=f"ex_{_i}", use_container_width=True):
@@ -365,6 +415,10 @@ elif _state.get("step") == "suggest":
                 if st.button(_t, key=f"time_{_i}", use_container_width=True):
                     st.session_state.pending_input = _t
                     st.rerun()
+    _another_lbl = "يوم آخر" if _ui_lang == "AR" else "Another day"
+    if st.button(_another_lbl, key="time_another"):
+        st.session_state.pending_input = _another_lbl
+        st.rerun()
 
 # ── quick replies after confirm: amber Confirm + Edit ─────────────────────────
 elif _state.get("step") == "confirm":
@@ -384,9 +438,7 @@ elif _state.get("step") == "confirm":
 # ── chat input + pending-input resolution ────────────────────────────────────
 _is_done = st.session_state.done
 if _is_done:
-    _done_ph = ("تم الحجز. انقر 'حجز جديد' للبدء من جديد."
-                if _ui_lang == "AR"
-                else "Booking complete. Click 'New booking' to start again.")
+    _done_ph = "ابدأ حجز جديد…" if _ui_lang == "AR" else "Start a new booking…"
     st.chat_input(_done_ph, disabled=True)
 else:
     _ph = _placeholder_for_step(_state, _ui_lang)
@@ -429,8 +481,10 @@ else:
         # Snapshot of slots before this message (to detect corrections)
         _old_slots = {s: st.session_state.booking_state.get(s) for s in _REQUIRED_SLOTS}
 
-        # --- show user message immediately ---
+        # --- show user message immediately (with mw-user marker for ink bubble) ---
         with st.chat_message("user"):
+            st.markdown('<span class="mw-user" style="display:none"></span>',
+                        unsafe_allow_html=True)
             _render_reply(user_input, lang)
         st.session_state.messages.append({"role": "user", "content": user_input, "lang": lang})
 
@@ -438,6 +492,11 @@ else:
         _spinner_msg = ("جاري التحقق من المواعيد…"
                         if lang == "AR"
                         else "Checking availability…")
+        step = "ask"  # default; will be overwritten on success
+        _correction_text = ""
+        _html_to_store: str | None = None
+        _json_to_store: str | None = None
+
         with st.chat_message("assistant", avatar=_BOT_AVATAR):
             with st.spinner(_spinner_msg):
                 reply = llm_error(lang)  # default; overwritten on success
@@ -500,7 +559,44 @@ else:
                     reply = llm_error(lang)
                     print(f"[Mawid] Unexpected error: {type(e).__name__}: {e}")
 
-            _render_reply(reply, lang)
+            # Correction prefix — shown for successful slot corrections only
+            if st.session_state.last_changed and step not in ("reask", "suggest"):
+                _cs = st.session_state.last_changed
+                _cv = st.session_state.booking_state.get(_cs, "")
+                _cl = (_SLOT_LABELS_AR if lang == "AR" else _SLOT_LABELS_EN).get(_cs, _cs)
+                if lang == "AR":
+                    _correction_text = f"تمام، غيّرت {_cl} فقط إلى {_cv} وباقي البيانات كما هي."
+                else:
+                    _correction_text = (
+                        f"Done, I updated {_cl} to {_cv} only — everything else stays the same."
+                    )
+                _render_reply(_correction_text, lang)
 
-        st.session_state.messages.append({"role": "assistant", "content": reply, "lang": lang})
+            # Render reply as HTML card or plain text depending on step
+            if step == "confirm":
+                _fields = _build_summary_fields(st.session_state.booking_state, lang)
+                _html_to_store = summary_card_html(_fields)
+                st.markdown(_html_to_store, unsafe_allow_html=True)
+            elif step == "booked":
+                _bk_id = st.session_state.booking_state.get("booking_id", "")
+                _fields = _build_summary_fields(st.session_state.booking_state, lang)
+                _html_to_store = saved_card_html(_fields, _bk_id)
+                st.markdown(_html_to_store, unsafe_allow_html=True)
+                _json_to_store = _extract_json_str(reply)
+                if _json_to_store:
+                    st.code(_json_to_store, language="json")
+            elif step in ("reask", "suggest"):
+                _html_to_store = error_card_html(reply)
+                st.markdown(_html_to_store, unsafe_allow_html=True)
+            else:
+                _render_reply(reply, lang)
+
+        _msg_dict: dict = {"role": "assistant", "content": reply, "lang": lang}
+        if _html_to_store:
+            _msg_dict["html"] = _html_to_store
+        if _correction_text:
+            _msg_dict["correction_text"] = _correction_text
+        if _json_to_store:
+            _msg_dict["json_code"] = _json_to_store
+        st.session_state.messages.append(_msg_dict)
         st.rerun()

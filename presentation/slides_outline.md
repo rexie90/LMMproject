@@ -1,11 +1,11 @@
-# Mawid — Presentation Outline
+# Mawidak — Presentation Outline
 ## 8–10 Minutes | Week 15 Live Demo
 
 ---
 
 ## Slide 1: Title (30 s — Retaj)
 
-**Mawid — موعد**  
+**موعدك · Mawidak**  
 Office-Hours Appointment Booking Chatbot
 
 CS4509 – Special Topics I: LLM Applications  
@@ -66,7 +66,7 @@ Pre-booked slot used: Dr. Sara on Sunday 2026-12-27 at 10:00 (MWD-20261227-0001)
 
 **[Bot shows bilingual greeting — point to it, note the RTL Arabic block and LTR English block. Point to the step indicator under the header: step 1 "Collecting" is active (amber dot).]**
 
-**[Point to the start screen: 3 instructor buttons (Dr. Sara, Dr. Khalid, Dr. Lama) and 2 example messages. Explain: students do not need to type exact names — Recognition over recall.]**
+**[Point to the start screen: 3 instructor buttons (Dr. Sara, Dr. Khalid, Dr. Lama) and 3 example messages. Explain: students do not need to type exact names — Recognition over recall.]**
 
 **Turn 1 — give ALL five required fields in one message (triggers conflict):**
 ```
@@ -173,7 +173,7 @@ Actually change my name to Sara Al-Mohammed
 - LLM non-determinism: occasional misclassification despite v2 improvements
 
 **Conclusion:**
-Mawid shows that an LLM can be used as a natural-language front-end while keeping booking logic deterministic and testable in Python. The bilingual, multi-turn design handles Arabic and English in a single conversation with no language switching.
+Mawidak shows that an LLM can be used as a natural-language front-end while keeping booking logic deterministic and testable in Python. The bilingual, multi-turn design handles Arabic and English in a single conversation with no language switching.
 
 ---
 

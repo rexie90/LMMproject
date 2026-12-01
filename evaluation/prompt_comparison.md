@@ -1,4 +1,4 @@
-# Mawid — Prompt v1 vs v2 Comparison
+# Mawidak — Prompt v1 vs v2 Comparison
 
 **Run date:** 2026-12-01  
 **Model:** `gemini-3.5-flash-lite` (primary 503 → 429; fallback used for all calls)  

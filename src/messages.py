@@ -22,11 +22,11 @@ def greeting_bilingual() -> str:
     AR and EN blocks are separated by ___BI___ so _render_reply renders each with
     the correct directionality (AR = RTL div, EN = plain markdown)."""
     return (
-        "مرحباً! أنا مساعد حجز ساعات المكتب في جامعة أم القرى.\n"
-        "ما اسم الدكتور/ة الذي تريد الحجز معه/ها؟"
+        "هلا، أنا موعدك. أحجز لك موعد في الساعات المكتبية.\n"
+        "اختر الدكتور أو اكتب طلبك بكلماتك."
         "\n___BI___\n"
-        "Hello! I'm Mawid, the office-hours booking assistant at Umm Al-Qura University.\n"
-        "Which instructor would you like to book with?"
+        "Hello! I'm Mawidak, your office-hours booking assistant.\n"
+        "Choose an instructor or type your request."
     )
 
 

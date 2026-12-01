@@ -51,7 +51,7 @@ MONO_STACK = "'IBM Plex Mono', Consolas, 'Courier New', monospace"
 
 # Absolute path so it works regardless of the launch working directory.
 _ASSETS = Path(__file__).resolve().parent.parent / "assets"
-LOGO_PATH = str(_ASSETS / "mawid-mark.png")
+LOGO_PATH = str(_ASSETS / "mawidak-mark.png")
 
 STEPS = ["البيانات · Details", "التأكيد · Confirm", "تم الحجز · Booked"]
 
@@ -78,6 +78,16 @@ html, body, .stApp, .stMarkdown, input, textarea, button, label {{
     border-radius: 16px;
     padding: 12px 16px;
     margin-bottom: 8px;
+}}
+
+/* User bubble: ink with white text.
+   We inject <span class="mw-user"> into every user message so this rule
+   does not depend on Streamlit internal avatar test-ids. */
+[data-testid="stChatMessage"]:has(.mw-user) {{
+    background: {INK};
+}}
+[data-testid="stChatMessage"]:has(.mw-user) * {{
+    color: {ON_INK} !important;
 }}
 
 /* Buttons: secondary default; type="primary" is the amber confirm button */
@@ -148,6 +158,18 @@ html, body, .stApp, .stMarkdown, input, textarea, button, label {{
 .mw-id {{ display: inline-block; padding: 2px 12px; border-radius: 999px;
          background: {SURFACE}; color: {INK};
          font-family: {MONO_STACK}; font-size: 13px; direction: ltr; }}
+
+/* Summary, saved, and error cards (inside a bot message) */
+.mw-card {{ border-radius: 16px; padding: 16px; font-size: 14px; line-height: 24px;
+           direction: {direction}; color: {TEXT}; }}
+.mw-card.summary {{ background: {AMBER_TINT}; }}
+.mw-card.saved   {{ background: {SUCCESS_TINT}; }}
+.mw-card.error   {{ background: {DANGER_TINT}; }}
+.mw-card .mw-card-title {{ font-size: 18px; font-weight: 500; margin-bottom: 6px; }}
+.mw-card.saved .mw-card-title {{ color: {SUCCESS}; }}
+.mw-card .k    {{ color: {TEXT_MUTED}; }}
+.mw-card .bad  {{ color: {DANGER}; font-weight: 500; }}
+.mw-card .hint {{ color: {TEXT_MUTED}; font-size: 13px; margin-top: 6px; }}
 </style>
 """
 
@@ -166,7 +188,7 @@ def render_header(tagline_ar: str = "موعدك مع دكتورك، جاهز",
     with col_text:
         st.markdown(
             f'<div class="mw-header">'
-            f'<div class="mw-name">Mawid — موعد</div>'
+            f'<div class="mw-name">موعدك · Mawidak</div>'
             f'<div class="mw-tag">{escape(tagline_ar)} · {escape(tagline_en)}</div>'
             f'</div>',
             unsafe_allow_html=True,
@@ -244,4 +266,42 @@ def render_office_hours(instructor: str, hours: list[str]) -> None:
         f'<div class="mw-label">الساعات المكتبية · {escape(instructor)}</div>'
         f'{lines}</div>',
         unsafe_allow_html=True,
+    )
+
+
+def summary_card_html(fields: dict[str, str]) -> str:
+    """Booking summary card shown before confirmation. fields = {label: value} in display order."""
+    rows = "".join(
+        f'<div><span class="k">{escape(k)}: </span>{escape(v)}</div>'
+        for k, v in fields.items()
+    )
+    return (
+        f'<div class="mw-card summary"><div class="mw-card-title">ملخص الحجز</div>'
+        f'{rows}'
+        f'<div class="hint">كل شيء صحيح؟ اضغط «تأكيد الحجز»، أو «تعديل» واكتب ما تبغى تغيّر.</div></div>'
+    )
+
+
+def saved_card_html(fields: dict[str, str], booking_id: str) -> str:
+    """Booking-saved card with the real booking ID from save_booking."""
+    rows = "".join(
+        f'<div><span class="k">{escape(k)}: </span>{escape(v)}</div>'
+        for k, v in fields.items()
+    )
+    return (
+        f'<div class="mw-card saved"><div class="mw-card-title">✓ تم الحجز</div>'
+        f'{rows}'
+        f'<div style="margin-top:8px"><span class="k">رقم الحجز </span>'
+        f'<span class="mw-id">{escape(booking_id)}</span></div>'
+        f'<div class="hint">احفظ رقم الحجز. لحجز آخر اضغط «حجز جديد».</div></div>'
+    )
+
+
+def error_card_html(headline: str, detail: str = "") -> str:
+    """Error / conflict card: what happened (headline), then what to do (detail)."""
+    detail_html = f" {escape(detail)}" if detail else ""
+    return (
+        f'<div class="mw-card error">'
+        f'<span class="bad">{escape(headline)}</span>{detail_html}'
+        f'</div>'
     )
