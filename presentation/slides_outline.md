@@ -58,55 +58,39 @@ Student → Streamlit UI → Extractor (Gemini) → State + Validators → Polic
 
 ### Demo Script
 
-**Scenario:** Student books Dr. Sara on a Sunday, discovers the slot is taken, corrects to a free slot, then corrects her name before confirming.
+**Scenario:** Student gives all required fields in one message, discovers the slot is taken, picks a free time (missing-field turn), then corrects her name before confirming.
+
+Pre-booked slot used: Dr. Sara on Sunday 2026-12-27 at 10:00 (MWD-20261227-0001).
 
 ---
 
 **[Bot shows bilingual greeting — point to it, note the RTL Arabic block and LTR English block]**
 
-**Turn 1 — give instructor only (English):**
+**Turn 1 — give ALL five required fields in one message (triggers conflict):**
 ```
-I want to book with Dr. Sara
+I want to book Dr. Sara on December 27 at 10:00, the topic is exam review and my name is Sara Mohammed
 ```
-*Expected: bot asks for date. Sidebar shows Instructor filled.*
+*Expected: bot detects the 10:00 slot is taken (pre-booked), replies with conflict message, suggests 09:30 and 10:30. Sidebar shows all slots except time are filled.*
 
-**Turn 2 — give date and time (all in one message):**
-```
-Sunday December 13 at 10:00
-```
-*Expected: bot says slot is taken (MWD-20261213-0001 is pre-booked at 10:00), suggests 09:30 or 10:30.*
+**[Point to the sidebar — Time is the only empty slot. This is the "missing field" turn.]**
 
-**Turn 3 — pick a free slot:**
+**Turn 2 — provide the missing time:**
 ```
 10:30
 ```
-*Expected: bot asks for topic.*
+*Expected: bot shows confirmation summary with all five fields including 10:30. Sidebar shows all slots filled.*
 
-**Turn 4 — give topic:**
+**Turn 3 — make a name correction:**
 ```
-I need help with my project proposal
+Actually change my name to Sara Al-Mohammed
 ```
-*Expected: bot asks for name.*
+*Expected: bot updates student_name only, re-shows confirmation summary with corrected name, all other fields unchanged.*
 
-**Turn 5 — give name:**
-```
-Sara Mohammed
-```
-*Expected: bot shows confirmation summary with all fields on separate lines.*
-
-**[Point to the sidebar — all 5 required slots are green.]**
-
-**Turn 6 — make a correction:**
-```
-No, change my name to Sara Al-Mohammed
-```
-*Expected: bot shows updated summary with corrected name.*
-
-**Turn 7 — confirm:**
+**Turn 4 — confirm:**
 ```
 Yes
 ```
-*Expected: bot shows "Booking confirmed!" with booking ID and JSON record.*
+*Expected: bot shows "Booking confirmed!" with booking ID (MWD-20261227-0002 or similar) and JSON record.*
 
 **[Point to the booking ID (MWD-YYYYMMDD-NNNN) and the JSON structure.]**
 
@@ -133,25 +117,38 @@ Yes
 - Null-on-ambiguity rule (Rule 3)
 - `asking_for` hint (Rule 11): when bot asked for a specific slot, short plain answers are classified as that slot's value, not off_topic
 
-**Key improvement:** v1 misclassifies "I need help with my final project" as `off_topic` when bot asked for the topic. v2 correctly extracts it as the topic value.
+**Comparison run (2026-12-01): v1 = 5/6 PASS, v2 = 6/6 PASS. Single clear v2 advantage: C5.**
 
-**[Show comparison table from evaluation/prompt_comparison.md]**
+| Case | Description | v1 | v2 |
+|---|---|---|---|
+| C1 | Arabic all-slots | PASS† | PASS |
+| C2 | English instructor+time | PASS† | PASS |
+| C3 | Short answer (topic) × 3 | 3/3 | 3/3 |
+| C4 | Correction (time) | PASS | PASS |
+| C5 | Ambiguous "الساعة 7" | **FAIL** (guessed 19:00) | PASS (null) |
+| C6 | Relative day | PASS | PASS |
+
+*†v1 returns shorthand names ("Dr. Khalid", "د.سارة") that pass the loose test criterion but would fail the app's validator (exact name required). v2 returns exact names from the list.*
+
+**Key improvement:** v2 returns null for ambiguous time (Rule 3) where v1 guesses; v2 normalises instructor names (Rule 9) where v1 uses the user's shorthand. Rule 11 (`asking_for` hint) provides additional safety for short topic answers.
+
+**[Show evaluation/prompt_comparison.md for full raw outputs]**
 
 ---
 
 ## Slide 6: Evaluation Results (~1 min — Taleen)
 
-**[Show evaluation/test_results.csv results]**
+**Run date:** 2026-12-01 (official run on fixed code). Model: `gemini-3.5-flash-lite` (primary 503/429). **21/23 PASS, 2 FAIL.**
 
-| Test | Scenario | Result |
-|---|---|---|
-| T1 | Normal multi-turn EN | [result] |
-| T2 | Single message Arabic | [result] |
-| T3 | Booked slot + correction | [result] |
-| T4 | Ambiguous/incomplete | [result] |
-| T5 | Invalid/unsupported | [result] |
+| Test | Scenario | Checks | Result |
+|---|---|---|---|
+| T1 | Normal multi-turn EN | 7 | 6P / **1F** (test criterion error — app correct) |
+| T2 | Single message Arabic | 3 | PASS |
+| T3 | Booked slot + correction | 4 | PASS |
+| T4 | Ambiguous/incomplete | 4 | 3P / **1F** (LLM non-determinism on "الساعة 7") |
+| T5 | Invalid/unsupported (5 sub-cases) | 5 | PASS |
 
-**Key observations:** [from analysis.md]
+**Key observations:** T3 ✓ — conflict detected, nearest free times suggested, correction without restart. T1 failure is a test script issue (not an app bug); T4 failure shows LLM sometimes guesses the time instead of returning null. Both are discussed in `evaluation/analysis.md` with improvements.
 
 ---
 
@@ -178,7 +175,18 @@ Mawid shows that an LLM can be used as a natural-language front-end while keepin
 
 ---
 
-## Slide 9: Q&A
+## Slide 9: Team Contributions (~30 s — Retaj)
+
+| Member | Role | Key Files |
+|---|---|---|
+| **Retaj** | LLM Integration & Prompt Engineering | `llm_client.py`, `prompts.py`, `extractor.py` |
+| **Lina** | Dialogue Core | `state.py`, `validators.py`, `bookings.py`, `policy.py` |
+| **Raghad** | Interface, Integration & Documentation | `app.py`, `README.md`, architecture diagram, demo script |
+| **Taleen** | Testing, Responsible AI & Report | `run_tests.py`, `test_plan.md`, `evaluation/`, report assembly |
+
+---
+
+## Slide 10: Q&A
 
 **Thank you!**
 
@@ -188,4 +196,4 @@ Questions?
 
 ## Member Q&A Prep (brief)
 
-Each member should be ready to explain her files, the relevant course slide, and how her code connects to the others. See `.claude_work/member_guides.md` for the full preparation guide.
+Each member should be ready to explain her files, the relevant course slide, and how her code connects to the others.
