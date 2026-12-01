@@ -80,17 +80,6 @@ html, body, .stApp, .stMarkdown, input, textarea, button, label {{
     margin-bottom: 8px;
 }}
 
-/* User bubble: ink background with white text.
-   Relies on Streamlit's internal data-testid. If both bubbles appear
-   the same colour in the browser, this selector needs updating via
-   browser Inspect → check the actual data-testid on the user avatar. */
-[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
-    background: {INK};
-}}
-[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) * {{
-    color: {ON_INK} !important;
-}}
-
 /* Buttons: secondary default; type="primary" is the amber confirm button */
 .stButton > button {{
     border-radius: 10px;
