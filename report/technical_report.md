@@ -114,6 +114,10 @@ Language is detected per turn (Arabic Unicode letters → AR, else EN; Wk2). All
 - **Confirmation before saving:** the bot shows a full summary and waits for explicit "yes" before writing to `bookings.json`. The confirmation flag is reset whenever errors occur or the user makes a correction, so a re-confirmation is always required after any change. Availability is re-checked immediately before `save_booking()` is called.
 - **Input validation at the boundary:** all user-supplied values are validated before being stored or used in availability checks.
 
+### 3.7 User Interface
+
+The Streamlit UI applies four Nielsen UX principles to the booking context. **Recognition over recall** (Nielsen, 1994): on the start screen, one button per instructor is shown so students do not need to remember or type exact names; two example messages are provided in both Arabic and English. **Visibility of system status**: a three-step progress indicator (Collecting → Confirm → Booked) stays visible under the header on every screen, and the sidebar state panel shows each slot's fill status (✓ / —) updated after every turn. **Error prevention**: when all slots are filled, two explicit buttons appear — an amber *Confirm Booking* and a secondary *Edit* — so the student cannot save a booking by accident; the Cancel button also requires a two-step confirmation. **User control and freedom**: any slot can be corrected after the summary appears without restarting the conversation; the Cancel button is always visible in the sidebar. Theme colors (`#14213d` ink, `#e8a317` amber) and font (Readex Pro) are defined in `.streamlit/config.toml` and `src/theme.py`.
+
 ---
 
 ## 4. Prompts and Comparison
@@ -409,7 +413,8 @@ Output: {"intent":"confirm","updates":{"instructor":null,"date":null,
 
 | File | Layer | Responsibility |
 |---|---|---|
-| `app.py` | UI | Streamlit interface: input validation, language detection, RTL/LTR rendering, sidebar slot state, new-booking button |
+| `app.py` | UI | Streamlit interface: header, step indicator, chat window, quick-reply buttons, sidebar state panel, office-hours box, cancel confirmation, technical-info expander |
+| `theme.py` | UI | Visual identity: CSS (ink/amber palette, Readex Pro font, bubble colors, amber confirm button), HTML helpers for header, stepper, state panel, office-hours box |
 | `llm_client.py` | LLM | Sends prompts to Gemini; enforces 30 s timeout; retries on 503 (3×); falls back primary → gemini-3.5-flash-lite → gemini-3.1-flash-lite on 429/404 |
 | `prompts.py` | LLM | Builds v1 and v2 system prompts; injects today's date, 7-day week table, instructor list, slot state summary, and `asking_for` hint |
 | `extractor.py` | LLM | Calls `llm_client`, strips JSON fences, parses extractor schema, retries once on invalid JSON, validates intent against allowed list |
@@ -418,3 +423,4 @@ Output: {"intent":"confirm","updates":{"instructor":null,"date":null,
 | `policy.py` | Dialogue | Determines next dialogue step (ask, reask, suggest, confirm, booked, cancelled, redirect); resets `confirmed` on errors/corrections; re-checks availability before saving |
 | `bookings.py` | Dialogue | Reads/writes `data/bookings.json`; `check_availability` returns True/False + nearest free :00/:30 slots; `save_booking` generates booking ID and appends record |
 | `messages.py` | Dialogue | All user-facing strings with AR and EN versions; reply builder selects by detected language |
+

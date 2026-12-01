@@ -64,35 +64,38 @@ Pre-booked slot used: Dr. Sara on Sunday 2026-12-27 at 10:00 (MWD-20261227-0001)
 
 ---
 
-**[Bot shows bilingual greeting — point to it, note the RTL Arabic block and LTR English block]**
+**[Bot shows bilingual greeting — point to it, note the RTL Arabic block and LTR English block. Point to the step indicator under the header: step 1 "Collecting" is active (amber dot).]**
+
+**[Point to the start screen: 3 instructor buttons (Dr. Sara, Dr. Khalid, Dr. Lama) and 2 example messages. Explain: students do not need to type exact names — Recognition over recall.]**
 
 **Turn 1 — give ALL five required fields in one message (triggers conflict):**
 ```
 I want to book Dr. Sara on December 27 at 10:00, the topic is exam review and my name is Sara Mohammed
 ```
-*Expected: bot detects the 10:00 slot is taken (pre-booked), replies with conflict message, suggests 09:30 and 10:30. Sidebar shows all slots except time are filled.*
+*Expected: bot detects the 10:00 slot is taken (pre-booked), replies with conflict message. Two time buttons appear below (09:30 and 10:30). Sidebar shows all slots except time are filled.*
 
-**[Point to the sidebar — Time is the only empty slot. This is the "missing field" turn.]**
+**[Point to the sidebar state panel — Time shows "—". Point to the step indicator: still step 1.]**
 
-**Turn 2 — provide the missing time:**
+**Turn 2 — click the "10:30" time button (or type it):**
 ```
 10:30
 ```
-*Expected: bot shows confirmation summary with all five fields including 10:30. Sidebar shows all slots filled.*
+*Expected: bot shows confirmation summary with all five fields. Step indicator moves to step 2 "Confirm". Two buttons appear: amber "Confirm Booking" and "Edit".*
 
-**Turn 3 — make a name correction:**
+**[Point to the amber Confirm Booking button — the only amber element on screen. Explain: Error prevention via explicit confirmation.]**
+
+**Turn 3 — make a name correction (type it, to show correction-without-restart):**
 ```
 Actually change my name to Sara Al-Mohammed
 ```
-*Expected: bot updates student_name only, re-shows confirmation summary with corrected name, all other fields unchanged.*
+*Expected: bot updates student_name only, re-shows confirmation summary. The Name row in the sidebar is highlighted amber with a "تم التحديث · updated" badge. A toast notification appears.*
 
-**Turn 4 — confirm:**
-```
-Yes
-```
-*Expected: bot shows "Booking confirmed!" with booking ID (MWD-20261227-0002 or similar) and JSON record.*
+**[Point to the amber highlight on the Name row. Explain: User control and freedom — only the changed slot is updated.]**
 
-**[Point to the booking ID (MWD-YYYYMMDD-NNNN) and the JSON structure.]**
+**Turn 4 — click "Confirm Booking":**
+*Expected: bot shows "Booking confirmed!" with booking ID (MWD-20261227-0002 or similar) and JSON record. Step indicator moves to step 3 "Booked". Sidebar chip turns green "تم الحجز · Booked".*
+
+**[Point to the booking ID in monospace font and the JSON structure. Point to the green chip in the sidebar.]**
 
 ---
 
