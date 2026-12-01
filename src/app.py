@@ -586,7 +586,10 @@ else:
                 if _json_to_store:
                     st.code(_json_to_store, language="json")
             elif step in ("reask", "suggest"):
-                _html_to_store = error_card_html(reply)
+                _err_parts = reply.split("\n", 1)
+                _err_headline = _err_parts[0]
+                _err_detail = _err_parts[1].replace("\n", " ") if len(_err_parts) > 1 else ""
+                _html_to_store = error_card_html(_err_headline, _err_detail)
                 st.markdown(_html_to_store, unsafe_allow_html=True)
             else:
                 _render_reply(reply, lang)
