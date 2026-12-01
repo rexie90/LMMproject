@@ -16,11 +16,15 @@
 
 UQU students must manually look up each instructor's schedule, check availability by phone or email, and confirm a time — a process that is time-consuming, error-prone, and conducted in free-form Arabic or English.
 
-### 1.2 Objective
+### 1.2 Target Users
+
+Undergraduate and graduate students at UQU who need to book office-hours appointments with faculty members. Faculty benefit indirectly through reduced scheduling overhead.
+
+### 1.3 Objective
 
 Build **Mawid** — a conversational chatbot that guides a student through a multi-turn dialogue to collect all required booking details, validates them against real office-hour schedules, checks availability, and produces a confirmed structured booking record.
 
-### 1.3 Why an LLM?
+### 1.4 Why an LLM?
 
 A rule-based system would need a separate NLP pipeline per language plus a date parser. An LLM handles three needs in one:
 
@@ -28,7 +32,7 @@ A rule-based system would need a separate NLP pipeline per language plus a date 
 2. **Relative date resolution** ("الأحد الجاي", "next Monday") using today's date injected into the prompt.
 3. **Multi-language in one model** — a single Gemini model handles both languages in the same conversation.
 
-### 1.4 Track C Requirements
+### 1.5 Track C Requirements
 
 Mawid is built for **Track C (Task-Oriented Chatbot)**: full booking flow, ≥3 required fields collected across turns, state shown in a side panel, missing information and corrections handled without restarting, structured result (confirmation summary + JSON booking record with ID).
 
@@ -86,7 +90,7 @@ The system has three layers: UI (`app.py`), LLM layer (`llm_client.py`, `prompts
 
 ### 3.1 Dialogue Flow
 
-Mawid follows the task-oriented dialogue model (Wk9–11 slides 24–32): greeting → slot collection (ask for next missing slot, slide 28) → validation and cross-validation (`apply_updates`, slide 27) → availability check → confirmation summary (slide 30) → correction without restart (only the changed slot is re-validated, slide 29) → `save_booking` (returns a unique ID).
+Mawid follows the task-oriented dialogue model (Wk9–11 slides 24–32): greeting → slot collection (ask for next missing slot, slide 28) → slot filling across turns (slide 27) → validation and cross-validation (`apply_updates`, Wk4 slides 40–41) → availability check → confirmation summary (slide 30) → correction without restart (only the changed slot is re-validated, slide 29) → `save_booking` (returns a unique ID).
 
 ### 3.2 Extractor JSON Contract
 
@@ -94,7 +98,7 @@ The LLM returns a fixed schema with two fields: `intent` (one of six values: pro
 
 ### 3.3 Slot Validation
 
-`validators.validate_slot()` enforces (Wk4 slides 40–41): instructor must exactly match a name in `instructors.json`; date must be a future YYYY-MM-DD on a valid office-hour day; time must be HH:MM on :00/:30 within the instructor's window; topic 5–200 chars; student_name 2–60 chars, no digits; course_code optional (`[A-Za-z]{2,4}\d{3,4}`). Cross-validation in `apply_updates` (Wk9–11 slide 27) re-validates the existing date when the instructor changes, and re-validates the time when the date changes.
+`validators.validate_slot()` enforces (Wk4 slides 40–41): instructor must exactly match a name in `instructors.json`; date must be a future YYYY-MM-DD on a valid office-hour day; time must be HH:MM on :00/:30 within the instructor's window; topic 5–200 chars; student_name 2–60 chars, no digits; course_code optional (`[A-Za-z]{2,4}\d{3,4}`). Cross-validation in `apply_updates` (Wk4 slides 40–41; the code decides, Wk9–11 slide 31) re-validates the existing date when the instructor changes, and re-validates the time when the date changes.
 
 ### 3.4 LLM Client and Reliability
 
@@ -193,7 +197,7 @@ Five tests cover the main scenarios:
 
 **T1 Turn 5 (test criterion error, not an app bug):** Turn 5 (input: "Sara Mohammed") fills the last required slot, so the app correctly transitioned to `step=confirm`. The test criterion expected `step=ask` for all intermediate turns — wrong for the last one. The fix is in `tests/run_tests.py` (turn 5 now expects `step=confirm`); a re-run would show 22/23 PASS.
 
-**T4 Turn 3 (LLM non-determinism):** `gemini-3.5-flash-lite` returned `time="07:00"` for `"الساعة 7"` (no AM/PM), ignoring Rule 3 (null-on-ambiguity). T4 turn 4 still passed (07:00 rejected by the validator). **Improvement:** Add a `clarifying_time` step in `policy.py` that asks "Did you mean 7 AM (07:00) or 7 PM (19:00)?" when the time slot is ambiguous, rather than re-asking for the next missing slot.
+**T4 Turn 3 (LLM non-determinism):** `gemini-3.5-flash-lite` returned `time="07:00"` for `"الساعة 7"` (no AM/PM), ignoring Rule 3 (null-on-ambiguity). T4 turn 4 still passed (07:00 rejected by the validator). **Improvement:** Add a `clarifying_time` step in `policy.py` that asks "Did you mean 7 AM (07:00) or 7 PM (19:00)?" when the time slot is ambiguous, rather than re-asking for the next missing slot. The course notes that ambiguous times like "around 7" may need a clarifying AM/PM follow-up (Wk9–11 slide 27).
 
 A prior run (2026-11-25) returned 18/18 PASS on a smaller 18-check script before the B7-B10 fixes; a 2026-11-30 attempt halted by HTTP 504 after 3 checks. The 2026-12-01 run is the first complete run on the fixed code.
 
@@ -213,7 +217,7 @@ Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layo
 
 1. **Free-tier rate limits:** The Gemini free tier applies per-minute quotas (429). The fallback chain handles this automatically, but long sessions may still require spacing between runs.
 2. **LLM non-determinism:** The model occasionally breaks explicit rules (e.g., Rule 3 null-on-ambiguity was violated in T4 turn 3). v2 improvements reduce but do not eliminate this.
-3. **Ambiguous time not clarified:** When the user says "الساعة 7" with no AM/PM context, the current system asks for the next missing slot rather than asking "7 AM or 7 PM?" specifically. This is a known limitation; a future `clarifying_time` step in `policy.py` would address it.
+3. **Ambiguous time not clarified:** When the user says "الساعة 7" with no AM/PM context, the current system asks for the next missing slot rather than asking "7 AM or 7 PM?" specifically. This is a known limitation; a future `clarifying_time` step in `policy.py` would address it. The course notes that ambiguous times like "around 7" may need a clarifying AM/PM follow-up (Wk9–11 slide 27).
 4. **Local deployment only:** No hosting or authentication — requires a local Python 3.11 environment.
 5. **Sample instructors only:** The three instructors and their schedules are fictional; a production system would integrate with a real faculty directory.
 6. **No full conversation history in prompt:** The LLM sees only the current message plus the slot state summary, not prior turns. Intentional for cost and context reasons.
