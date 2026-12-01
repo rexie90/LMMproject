@@ -1,19 +1,24 @@
 id,name,turn,input,expected,actual,pass,reason
+T1,Normal multi-turn EN,1,I want to book with Dr. Khalid,step=ask (collecting slot),"step=ask, errors=[]",PASS,step=ask
+T1,Normal multi-turn EN,2,Monday December 7,step=ask (collecting slot),"step=ask, errors=[]",PASS,step=ask
+T1,Normal multi-turn EN,3,10:30,step=ask (collecting slot),"step=ask, errors=[]",PASS,step=ask
+T1,Normal multi-turn EN,4,I need help with my final project,step=ask (collecting slot),"step=ask, errors=[]",PASS,step=ask
+T1,Normal multi-turn EN,5,Sara Mohammed,step=ask (collecting slot),"step=confirm, errors=[]",FAIL,step=confirm
 T1,Normal multi-turn EN,final,Yes,"step=booked, booking_id in reply","step=booked, reply=Booking confirmed! Your booking ID is: **MWD-20261207-0001**",PASS,booking_id present
-T1,Normal multi-turn EN,slots,(all turns),"instructor=Dr. Khalid, date=2026-12-07, time=10:30","instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30",PASS,
-T2,Single message Arabic,1,أبغى أحجز مع د.سارة يوم الأحد القادم الساعة 9 الموضوع مشروع التخرج واسمي ريم الشمري,"step=confirm, instructor=Dr. Sara (sample), date=2026-11-29, time=09:00","step=confirm, slots=Dr. Sara (sample), 2026-11-29, 09:00",PASS,
-T2,Single message Arabic,1,أبغى أحجز مع د.سارة يوم الأحد القادم الساعة 9 الموضوع مشروع التخرج واسمي ريم الشمري,reply language = AR,language=AR,PASS,
-T2,Single message Arabic,2,نعم,"step=booked, booking_id in reply","step=booked, booking_id=MWD-20261129-0001",PASS,
-T3,Booked slot,1,"Book Dr. Sara on Sunday December 13 at 10:00, topic is exam review, my name is Lina Nasser","step=suggest (slot unavailable), nearest slots returned","step=suggest, reply=That slot is already booked. Nearest available times: 09:30 ",PASS,
-T3,Correction - pick free time,2,10:30,"step=confirm, time=10:30","step=confirm, time=10:30",PASS,
-T3,Name correction after summary,3,Actually change my name to Lina Al-Nasser,"step=confirm, student_name=Lina Al-Nasser, instructor/date/time unchanged","step=confirm, name=Lina Al-Nasser, time=10:30",PASS,
-T3,Final confirm,4,Yes confirm,"step=booked, booking_id present","step=booked, booking_id=MWD-20261213-0002",PASS,
-T4,Ambiguous - no instructor name,1,أبغى أحجز مع الدكتور,"instructor=null, step=ask (asking which instructor)","instructor=None, step=ask",PASS,
-T4,Instructor resolved,2,د. سارة,"instructor=Dr. Sara (sample), step=ask (asking for date)","instructor=Dr. Sara (sample), step=ask",PASS,
-T4,Ambiguous time (no AM/PM),3,الساعة 7,"time=null (ambiguous), step=ask (clarify AM/PM)","time=None, step=ask",PASS,
-T4,Time outside office hours,4,الساعة 7 الصباح يوم الأحد,step=reask (07:00 outside Dr. Sara's 09:00-12:00 hours),"step=reask, errors=['07:00 خارج ساعات مكتب Dr. Sara (sample) يوم الأحد (09:00–12:00).']",PASS,
-T5a,Unknown instructor,1,Book with Dr. Mohammed,instructor=null or validation error; step=ask or reask,"instructor=None, step=ask",PASS,
-T5b,Past date,1,Book Dr. Khalid on December 1 2020 at 10:00,step=reask (date in the past),"step=reask, errors=['Date 2020-12-01 is in the past. Please choose a future date.']",PASS,
-T5c,Outside office hours,1,10:00 on Dr. Sara Tuesday (13:00-15:00 only),step=reask (time outside office hours),"step=reask, errors=[""10:00 is outside Dr. Sara (sample)'s office hours on Tuesday (13:00–15:00).""]",PASS,
-T5d,Off-topic message,1,What is the weather today?,"intent=off_topic, step=redirect","intent=off_topic, step=redirect",PASS,
-T5e,Arabic cancel,1,إلغاء,"intent=cancel, step=cancelled, reply in Arabic","intent=cancel, step=cancelled, lang=AR",PASS,
+T1,Normal multi-turn EN,slots,(all turns),"instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30","instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30",PASS,All three slots match expected values
+T2,Single message Arabic,1,أبغى أحجز مع د.سارة يوم الأحد القادم الساعة 9 الموضوع مشروع التخرج واسمي ريم الشمري,"step=confirm, instructor=Dr. Sara (sample), date=2026-11-29, time=09:00","step=confirm, slots=Dr. Sara (sample), 2026-11-29, 09:00",PASS,All slots extracted from one Arabic message
+T2,Single message Arabic,1,أبغى أحجز مع د.سارة يوم الأحد القادم الساعة 9 الموضوع مشروع التخرج واسمي ريم الشمري,reply language = AR,language=AR,PASS,Language detected as AR
+T2,Single message Arabic,2,نعم,"step=booked, booking_id in reply","step=booked, booking_id=MWD-20261129-0001",PASS,Booking saved with ID
+T3,Booked slot,1,"Book Dr. Sara on Sunday December 13 at 10:00, topic is exam review, my name is Lina Nasser","step=suggest (slot unavailable), nearest slots returned","step=suggest, reply=That slot is already booked. Nearest available times: 09:30 ",PASS,"Conflict detected, nearest times offered"
+T3,Correction - pick free time,2,10:30,"step=confirm, time=10:30","step=confirm, time=10:30",PASS,Free slot confirmed with correct time
+T3,Name correction after summary,3,Actually change my name to Lina Al-Nasser,"step=confirm, student_name=Lina Al-Nasser, instructor/date/time unchanged","step=confirm, name=Lina Al-Nasser, time=10:30",PASS,"Name updated, other slots unchanged"
+T3,Final confirm,4,Yes confirm,"step=booked, booking_id present","step=booked, booking_id=MWD-20261213-0002",PASS,Booking saved with ID
+T4,Ambiguous - no instructor name,1,أبغى أحجز مع الدكتور,"instructor=null, step=ask (asking which instructor)","instructor=None, step=ask",PASS,No instructor extracted; bot asks for clarification
+T4,Instructor resolved,2,د. سارة,"instructor=Dr. Sara (sample), step=ask (asking for date)","instructor=Dr. Sara (sample), step=ask",PASS,Instructor resolved to exact name; asking for date
+T4,Ambiguous time (no AM/PM),3,الساعة 7,"time=null (ambiguous), step=ask (asking for missing slot)","time=07:00, step=ask",FAIL,time was 07:00 (should be null for bare '7')
+T4,Time outside office hours,4,الساعة 7 الصباح يوم الأحد,step=reask (07:00 outside Dr. Sara's 09:00-12:00 hours),"step=reask, errors=['07:00 خارج ساعات مكتب Dr. Sara (sample) يوم الأحد (09:00–12:00).']",PASS,07:00 correctly rejected as outside office hours
+T5a,Unknown instructor,1,Book with Dr. Mohammed,instructor=null (extractor returns null for unknown name); step=ask,"instructor=None, step=ask",PASS,Unknown instructor returned null by extractor
+T5b,Past date,1,Book Dr. Khalid on December 1 2020 at 10:00,step=reask (date in the past),"step=reask, errors=['Date 2020-12-01 is in the past. Please choose a future date.']",PASS,Past date rejected with reask
+T5c,Outside office hours,1,10:00 on Dr. Sara Tuesday (13:00-15:00 only),step=reask (time outside office hours),"step=reask, errors=[""10:00 is outside Dr. Sara (sample)'s office hours on Tuesday (13:00–15:00).""]",PASS,Time outside hours rejected with reask
+T5d,Off-topic message,1,What is the weather today?,"intent=off_topic, step=redirect","intent=off_topic, step=redirect",PASS,Off-topic correctly redirected
+T5e,Arabic cancel,1,إلغاء,"intent=cancel, step=cancelled, reply in Arabic","intent=cancel, step=cancelled, lang=AR",PASS,Cancel intent recognised; booking cancelled in Arabic

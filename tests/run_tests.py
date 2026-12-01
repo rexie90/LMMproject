@@ -137,13 +137,18 @@ def test_t1() -> None:
     for i, msg in enumerate(messages, 1):
         s, ex, errs, act = turn(s, msg)
         print_turn(i, msg, act, ex)
-        # Record each intermediate turn
+        # Record each intermediate turn (all turns except the final "Yes")
         if i < len(messages):
-            expected_step = "ask"
-            passed_step = act["step"] == "ask"
+            # Turns 1-4 should be step=ask; turn 5 (name → all slots filled) → step=confirm
+            if i < len(messages) - 1:
+                expected_step_str = "ask"
+                passed_step = act["step"] == "ask"
+            else:
+                expected_step_str = "confirm (all slots filled)"
+                passed_step = act["step"] == "confirm"
             reason = f"step={act['step']}"
             record("T1", "Normal multi-turn EN", i, msg,
-                   f"step=ask (collecting slot)",
+                   f"step={expected_step_str}",
                    f"step={act['step']}, errors={errs}",
                    passed_step, reason)
         time.sleep(1)  # space out Gemini calls
