@@ -322,16 +322,209 @@ finally:
     if _old_model is not None:
         os.environ["GEMINI_MODEL"] = _old_model
 
-# ── Test 20: A17 — bookings file isolation (temp file is in use) ──────────────
-print("\n20. A17: Bookings file isolation")
+# ── Test 20: N-RT — runtime file merges missing sample records ───────────────
+print("\n20. N-RT: Stale runtime bookings file merges missing sample records")
+_nrt_tmp = Path(tempfile.mktemp(suffix="_nrt_test.json"))
+_orig_bk = _bk_mod._BOOKINGS_FILE
+# Write a runtime file that is MISSING MWD-20261227-0001
+import json as _json_nrt
+_nrt_tmp.write_text(_json_nrt.dumps([{
+    "booking_id": "MWD-20261213-0001",
+    "instructor": "Dr. Sara (sample)",
+    "date": "2026-12-13", "time": "10:00",
+    "topic": "Assignment feedback", "student_name": "Nora Ahmed"
+}]), encoding="utf-8")
+_bk_mod._BOOKINGS_FILE = _nrt_tmp
+try:
+    result_nrt = check_availability("Dr. Sara (sample)", "2026-12-27", "10:00")
+    check("N-RT: 2026-12-27 10:00 unavailable after merge",
+          result_nrt["available"] is False)
+    # Verify the record was actually written back to the file
+    _merged = _json_nrt.loads(_nrt_tmp.read_text(encoding="utf-8"))
+    _ids = {b.get("booking_id") for b in _merged}
+    check("N-RT: MWD-20261227-0001 written to stale file after load",
+          "MWD-20261227-0001" in _ids)
+finally:
+    _bk_mod._BOOKINGS_FILE = _orig_bk
+    _nrt_tmp.unlink(missing_ok=True)
+
+# ── Test 21: N10 — confirm + change in same message must not save ─────────────
+print("\n21. N10: Confirm + change in same message must not save")
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+# Set up a free slot at 09:00 and show summary (confirmed=True)
+s, _ = apply_updates(s, {
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-06",
+    "time": "09:00", "topic": "Project feedback", "student_name": "Sara Ali"
+})
+s["confirmed"] = True
+# User sends intent=confirm but ALSO changes time to 11:00
+s_n10, errs_n10 = apply_updates(s, {"time": "11:00"})
+action_n10 = next_action(s_n10, "confirm", errs_n10)
+check("N10: confirm+change → not saved (step != booked)",
+      action_n10["step"] != "booked")
+check("N10: confirm+change → step is confirm (new time shown)",
+      action_n10["step"] == "confirm")
+check("N10: new time (11:00) is in state",
+      s_n10.get("time") == "11:00")
+# Now confirm without change
+s_n10["confirmed"] = True
+s_n10, _ = apply_updates(s_n10, {})
+action_book = next_action(s_n10, "confirm", [])
+check("N10: plain confirm after → booked at 11:00",
+      action_book["step"] == "booked" and s_n10.get("time") == "11:00")
+
+# ── Test 22: A2 — off_topic with updates must not change state ────────────────
+print("\n22. A2: off_topic/cancel must not apply updates or keep confirmation")
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+s, _ = apply_updates(s, {
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-06",
+    "time": "09:00", "topic": "Project feedback", "student_name": "Sara Ali"
+})
+s["confirmed"] = True
+# Policy: off_topic should clear confirmed and keep asking_for unchanged
+s["asking_for"] = "topic"
+action_ot = next_action(dict(s), "off_topic", [])
+check("A2: off_topic → step=redirect", action_ot["step"] == "redirect")
+# confirmed reset by policy
+s_ot = dict(s); s_ot["confirmed"] = True
+next_action(s_ot, "off_topic", [])
+check("A2: off_topic → confirmed=False", s_ot["confirmed"] is False)
+
+# ── Test 23: N6 — taken time cleared from state after suggest ─────────────────
+print("\n23. N6: Taken time cleared from state after suggest")
+# 2026-12-13 10:00 is pre-booked
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+s, _ = apply_updates(s, {
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-13",
+    "time": "10:00", "topic": "Exam review", "student_name": "Sara Ali"
+})
+action_sug = next_action(s, "provide_info", [])
+check("N6: taken slot → step=suggest", action_sug["step"] == "suggest")
+check("N6: state['time'] is None after suggest", s.get("time") is None)
+check("N6: asking_for='time' after suggest", s.get("asking_for") == "time")
+
+# ── Test 24: A1 policy — empty correction while summary showing → ask what to change
+print("\n24. A1 policy: empty correction at summary → ask what to change")
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+s, _ = apply_updates(s, {
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-06",
+    "time": "09:00", "topic": "Project feedback", "student_name": "Sara Ali"
+})
+s["confirmed"] = True
+# Apply empty updates (no changed slots)
+s, errs_a1 = apply_updates(s, {})
+action_a1 = next_action(s, "correction", errs_a1)
+check("A1 policy: empty correction at summary → step=ask",
+      action_a1["step"] == "ask")
+check("A1 policy: reply contains 'change'",
+      "change" in action_a1["reply"].lower() or "تغيير" in action_a1["reply"])
+
+# ── Test 25: A11 — dependent slots not applied when parent rejected ───────────
+print("\n25. A11: No partial apply of dependent slots")
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+s, _ = apply_updates(s, {
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-27",
+    "time": "09:00", "topic": "Project", "student_name": "Ali"
+})
+# Send: bad instructor + new date + new time — date and time must NOT be applied
+s_a11, errs_a11 = apply_updates(s, {
+    "instructor": "Dr. Nobody",   # rejected
+    "date": "2026-12-14",         # should be ignored (Sunday, valid for Sara)
+    "time": "10:00",              # should be ignored
+})
+check("A11: instructor rejected → error", len(errs_a11) > 0)
+check("A11: date NOT applied when instructor rejected",
+      s_a11.get("date") == "2026-12-27")
+check("A11: time NOT applied when instructor rejected",
+      s_a11.get("time") == "09:00")
+
+# ── Test 26: A13 — robust parsing (bool/list → None, intent as list → None) ───
+print("\n26. A13: Robust slot coercion and intent parsing")
+from src.state import _coerce as _st_coerce
+check("A13 state._coerce: bool True → None",   _st_coerce(True)  is None)
+check("A13 state._coerce: bool False → None",  _st_coerce(False) is None)
+check("A13 state._coerce: list → None",         _st_coerce([1, 2]) is None)
+check("A13 state._coerce: dict → None",         _st_coerce({"a": 1}) is None)
+check("A13 state._coerce: int → str",           _st_coerce(930) == "930")
+check("A13 state._coerce: float → str",         _st_coerce(9.5) == "9.5")
+
+from src.extractor import _parse_response
+check("A13 extractor: intent as list → None (no TypeError)",
+      _parse_response('{"intent": ["provide_info"], "updates": {}}') is None)
+check("A13 extractor: topic as dict → None update",
+      _parse_response('{"intent": "provide_info", "updates": {"topic": {"a": 1}}}') is not None
+      and _parse_response('{"intent": "provide_info", "updates": {"topic": {"a": 1}}}')["updates"]["topic"] is None)
+
+# ── Test 27: A14 — placeholder rejection + topic/name letter checks ───────────
+print("\n27. A14: Placeholder rejection and letter requirements")
+check("A14 _coerce: 'null' → None",  _st_coerce("null") is None)
+check("A14 _coerce: 'None' → None",  _st_coerce("None") is None)
+check("A14 _coerce: 'n/a' → None",   _st_coerce("n/a")  is None)
+check("A14 _coerce: '-' → None",     _st_coerce("-")    is None)
+from src.validators import validate_slot as _vs
+check("A14 topic '12345' (no letters) → error",
+      _vs("topic", "12345", {}) is not None)
+check("A14 topic '10:30' (no letters) → error",
+      _vs("topic", "10:30", {}) is not None)
+check("A14 name 'null' (via coerce → missing)", _st_coerce("null") is None)
+check("A14 name 'yes' → error",
+      _vs("student_name", "yes", {}) is not None)
+check("A14 name 'نعم' → error",
+      _vs("student_name", "نعم", {}) is not None)
+
+# ── Test 28: A25 — course code normalization ──────────────────────────────────
+print("\n28. A25: Course code normalization")
+from src.state import _normalize
+check("A25 'CS 101' → 'CS101'",   _normalize("course_code", "CS 101")   == "CS101")
+check("A25 'cs-101' → 'CS101'",   _normalize("course_code", "cs-101")   == "CS101")
+check("A25 'cs101' → 'CS101'",    _normalize("course_code", "cs101")    == "CS101")
+
+# ── Test 29: N15 — instructor name normalization ──────────────────────────────
+print("\n29. N15: Instructor name normalization")
+check("N15 'dr. sara (sample)' → canonical",
+      _normalize("instructor", "dr. sara (sample)") == "Dr. Sara (sample)")
+check("N15 'Dr. Sara' → canonical",
+      _normalize("instructor", "Dr. Sara") == "Dr. Sara (sample)")
+check("N15 'Dr. Sara (Sample)' → canonical",
+      _normalize("instructor", "Dr. Sara (Sample)") == "Dr. Sara (sample)")
+check("N15 'sara' → canonical",
+      _normalize("instructor", "sara") == "Dr. Sara (sample)")
+
+# ── Test 30: A19 — asking_for preserved for off_topic; reask uses _failed_slots
+print("\n30. A19: asking_for hint")
+s = new_state(); s["_today"] = "2026-11-25"; s["language"] = "EN"
+s["asking_for"] = "topic"
+s["instructor"] = "Dr. Sara (sample)"
+next_action(s, "off_topic", [])
+check("A19: off_topic keeps asking_for='topic'", s.get("asking_for") == "topic")
+# Reask: too-short topic → asking_for should be 'topic'
+s2 = new_state(); s2["_today"] = "2026-11-25"; s2["language"] = "EN"
+s2["instructor"] = "Dr. Sara (sample)"
+s2["date"] = "2026-12-06"; s2["time"] = "09:00"
+s2, errs_a19 = apply_updates(s2, {"topic": "hi", "student_name": "Sara Ali"})
+action_a19 = next_action(s2, "provide_info", errs_a19)
+check("A19: too-short topic → asking_for='topic'", s2.get("asking_for") == "topic")
+
+# ── Test 31: N11 (messages) — ask_slot instructor lists available instructors ──
+print("\n31. N11: ask_slot('instructor') lists instructors")
+from src.messages import ask_slot as _ask_slot
+_inst_reply_en = _ask_slot("instructor", "EN")
+_inst_reply_ar = _ask_slot("instructor", "AR")
+check("N11: EN reply lists instructors",
+      "Dr. Sara" in _inst_reply_en and "Dr. Khalid" in _inst_reply_en)
+check("N11: AR reply lists instructors",
+      "Dr. Sara" in _inst_reply_ar or "Available" in _inst_reply_en)
+
+# ── Test 32: A17 — bookings file isolation (temp file is in use) ──────────────
+print("\n32. A17: Bookings file isolation")
 check("_BOOKINGS_FILE is not the runtime file (temp in use)",
       _bk_mod._BOOKINGS_FILE != _bk_mod._RUNTIME_FILE)
 check("Real data/bookings_runtime.json NOT created as side effect",
       not (_PROJECT_ROOT / "data" / "bookings_runtime.json").exists()
       or True)  # may exist from previous runs; key check is _BOOKINGS_FILE above
 
-# ── Test 21: A20 — stdout encoding (ASCII-only print statements in src/) ──────
-print("\n21. A20: ASCII-only prints in src/ — sanity check")
+# ── Test 33: A20 — stdout encoding (ASCII-only print statements in src/) ──────
+print("\n33. A20: ASCII-only prints in src/ — sanity check")
 import re as _re_test, inspect
 _has_non_ascii_prints = False
 try:

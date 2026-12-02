@@ -269,31 +269,45 @@ def render_office_hours(instructor: str, hours: list[str]) -> None:
     )
 
 
-def summary_card_html(fields: dict[str, str]) -> str:
-    """Booking summary card shown before confirmation. fields = {label: value} in display order."""
+def summary_card_html(fields: dict[str, str], lang: str = "AR") -> str:
+    """Booking summary card shown before confirmation (A7: title/hint in conversation language)."""
     rows = "".join(
         f'<div><span class="k">{escape(k)}: </span>{escape(v)}</div>'
         for k, v in fields.items()
     )
+    if lang == "AR":
+        title = "ملخص الحجز"
+        hint  = "كل شيء صحيح؟ اضغط «تأكيد الحجز»، أو «تعديل» واكتب ما تبغى تغيّر."
+    else:
+        title = "Booking Summary"
+        hint  = "Everything correct? Click 'Confirm Booking', or 'Edit' to change something."
     return (
-        f'<div class="mw-card summary"><div class="mw-card-title">ملخص الحجز</div>'
+        f'<div class="mw-card summary"><div class="mw-card-title">{escape(title)}</div>'
         f'{rows}'
-        f'<div class="hint">كل شيء صحيح؟ اضغط «تأكيد الحجز»، أو «تعديل» واكتب ما تبغى تغيّر.</div></div>'
+        f'<div class="hint">{escape(hint)}</div></div>'
     )
 
 
-def saved_card_html(fields: dict[str, str], booking_id: str) -> str:
-    """Booking-saved card with the real booking ID from save_booking."""
+def saved_card_html(fields: dict[str, str], booking_id: str, lang: str = "AR") -> str:
+    """Booking-saved card with the real booking ID (A7: title/labels in conversation language)."""
     rows = "".join(
         f'<div><span class="k">{escape(k)}: </span>{escape(v)}</div>'
         for k, v in fields.items()
     )
+    if lang == "AR":
+        title    = "✓ تم الحجز"
+        id_label = "رقم الحجز"
+        hint     = "احفظ رقم الحجز. لحجز آخر اضغط «حجز جديد»."
+    else:
+        title    = "✓ Booked"
+        id_label = "Booking ID"
+        hint     = "Save your booking ID. Click 'New booking' to book again."
     return (
-        f'<div class="mw-card saved"><div class="mw-card-title">✓ تم الحجز</div>'
+        f'<div class="mw-card saved"><div class="mw-card-title">{escape(title)}</div>'
         f'{rows}'
-        f'<div style="margin-top:8px"><span class="k">رقم الحجز </span>'
+        f'<div style="margin-top:8px"><span class="k">{escape(id_label)} </span>'
         f'<span class="mw-id">{escape(booking_id)}</span></div>'
-        f'<div class="hint">احفظ رقم الحجز. لحجز آخر اضغط «حجز جديد».</div></div>'
+        f'<div class="hint">{escape(hint)}</div></div>'
     )
 
 

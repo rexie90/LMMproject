@@ -84,6 +84,92 @@ check("3 instructor buttons on start screen", len(dr_buttons) >= 3)
 example_buttons = [lbl for lbl in all_btn_labels if len(lbl) >= 25]
 check("3 example buttons on start screen", len(example_buttons) >= 3)
 
+# ── A17: bookings file isolation in AppTest ───────────────────────────────────
+print("\n--- A17: bookings isolation in AppTest ---")
+check("A17: _bk_mod._BOOKINGS_FILE is temp (not runtime) in AppTest",
+      _bk_mod._BOOKINGS_FILE != _bk_mod._RUNTIME_FILE)
+
+# ── A1: Edit button handled in Python (no LLM call) ──────────────────────────
+print("\n--- A1: Edit button ---")
+import src.state as _st_mod
+import src.messages as _msgs_mod
+
+_fake_user_msg = {"role": "user", "content": "Book Dr. Sara next Sunday at 9", "lang": "EN"}
+
+at_edit = AppTest.from_file(_app_path, default_timeout=30)
+at_edit.run(timeout=30)
+if not at_edit.exception:
+    _confirm_state = _st_mod.new_state()
+    _confirm_state.update({
+        "instructor": "Dr. Sara (sample)",
+        "date": "2026-12-06", "time": "09:00",
+        "topic": "Project feedback", "student_name": "Sara Ali",
+        "confirmed": True, "step": "confirm", "language": "EN",
+        "_today": "2026-11-25",
+    })
+    # Must inject a user message so the start screen is hidden
+    _init_msgs = at_edit.session_state.get("messages", [])
+    at_edit.session_state["messages"] = _init_msgs + [_fake_user_msg]
+    at_edit.session_state["booking_state"] = _confirm_state
+    at_edit.run(timeout=30)
+    _edit_btns = [b for b in at_edit.button if b.label in ("Edit", "تعديل")]
+    if _edit_btns:
+        _edit_btns[0].click()
+        at_edit.run(timeout=30)
+        _msgs_edit = at_edit.session_state.get("messages", [])
+        _last_bot = next((m for m in reversed(_msgs_edit) if m["role"] == "assistant"), None)
+        _edit_ok = (
+            _last_bot is not None
+            and ("change" in _last_bot.get("content", "").lower()
+                 or "تغيير" in _last_bot.get("content", ""))
+        )
+        check("A1: Edit button reply asks what to change", _edit_ok)
+        _bs_after = at_edit.session_state.get("booking_state", {})
+        check("A1: Edit button → step=ask", _bs_after.get("step") == "ask")
+        check("A1: Edit button → confirmed=False", _bs_after.get("confirmed") is False)
+    else:
+        check("A1: Edit button found on confirm screen", False)
+        print(f"    Buttons found: {[b.label for b in at_edit.button]}")
+else:
+    check("A1: AppTest for Edit starts without exception", False)
+    print(f"    Exception: {at_edit.exception}")
+
+# ── N5: Another day button handled in Python ──────────────────────────────────
+print("\n--- N5: Another day button ---")
+at_n5 = AppTest.from_file(_app_path, default_timeout=30)
+at_n5.run(timeout=30)
+if not at_n5.exception:
+    _suggest_state = _st_mod.new_state()
+    _suggest_state.update({
+        "instructor": "Dr. Sara (sample)",
+        "date": "2026-12-13", "time": None,
+        "topic": "Exam review", "student_name": "Sara Ali",
+        "confirmed": False, "step": "suggest", "language": "EN",
+        "_today": "2026-11-25",
+    })
+    _init_msgs_n5 = at_n5.session_state.get("messages", [])
+    at_n5.session_state["messages"] = _init_msgs_n5 + [_fake_user_msg]
+    at_n5.session_state["booking_state"] = _suggest_state
+    at_n5.session_state["suggested_times"] = ["10:30", "11:00"]
+    at_n5.run(timeout=30)
+    _anyday_btns = [b for b in at_n5.button if b.label in ("Another day", "يوم آخر")]
+    if _anyday_btns:
+        _anyday_btns[0].click()
+        at_n5.run(timeout=30)
+        _bs_n5 = at_n5.session_state.get("booking_state", {})
+        check("N5: Another day → step=ask", _bs_n5.get("step") == "ask")
+        check("N5: Another day → date=None", _bs_n5.get("date") is None)
+        check("N5: Another day → time=None", _bs_n5.get("time") is None)
+        check("N5: Another day → asking_for=date", _bs_n5.get("asking_for") == "date")
+        _sug_times = at_n5.session_state.get("suggested_times", [])
+        check("N5: Another day → suggested_times cleared", _sug_times == [])
+    else:
+        check("N5: Another day button found on suggest screen", False)
+        print(f"    Buttons found: {[b.label for b in at_n5.button]}")
+else:
+    check("N5: AppTest for Another day starts without exception", False)
+    print(f"    Exception: {at_n5.exception}")
+
 # Summary
 print("\n=== Summary ===")
 passed = sum(1 for _, r in results if r == PASS)

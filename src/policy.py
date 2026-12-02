@@ -3,15 +3,33 @@ from __future__ import annotations
 import re
 
 from src import messages
-from src.bookings import check_availability, save_booking
 from src.messages import ask_what_to_change
 
 _REQUIRED_SLOTS = ["instructor", "date", "time", "topic", "student_name"]
+_COURSE_CODE_RE = re.compile(r'^[A-Za-z]{2,4}\d{3,4}$')
 
 
 def detect_language(text: str) -> str:
     """Return 'AR' if the text contains Arabic characters, else 'EN'."""
     return "AR" if re.search(r"[؀-ۿ]", text) else "EN"
+
+
+def turn_language(text: str, state: dict) -> str:
+    """
+    Determine the language for this turn (A8).
+    - No letters at all -> keep current language.
+    - Asking for topic or student_name -> keep current (user is answering in same lang).
+    - Text is only a course-code pattern -> keep current.
+    - Otherwise detect from Arabic Unicode presence.
+    """
+    if not re.search(r'[A-Za-z؀-ۿ]', text):
+        return state.get("language", "EN")
+    asking = state.get("asking_for")
+    if asking in ("topic", "student_name"):
+        return state.get("language", "EN")
+    if _COURSE_CODE_RE.match(text.strip()):
+        return state.get("language", "EN")
+    return detect_language(text)
 
 
 def next_action(state: dict, intent: str, errors: list[str]) -> dict:
@@ -26,16 +44,37 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
         "reply": "<string>"
       }
     """
+    from src.bookings import check_availability, save_booking
     lang = state.get("language", "EN")
 
-    # --- off-topic or cancel first ---
+    # N10: any slot that actually changed this turn invalidates a previous confirmation
+    if state.get("_changed_slots"):
+        state["confirmed"] = False
+
+    # --- off-topic: keep asking_for, reset confirmed (A2 + A19) ---
     if intent == "off_topic":
-        state["asking_for"] = None
+        state["confirmed"] = False
         return {"step": "redirect", "reply": messages.off_topic(lang)}
 
+    # --- cancel: clear all slots, keep language (A10) ---
     if intent == "cancel":
+        _lang = state.get("language", "EN")
+        for k in ["instructor", "date", "time", "topic", "student_name", "course_code"]:
+            state[k] = None
+        state["confirmed"] = False
         state["asking_for"] = None
+        state["language"] = _lang
         return {"step": "cancelled", "reply": messages.booking_cancelled(lang)}
+
+    # --- A1: empty correction while summary was showing → ask what to change ---
+    # (must check BEFORE the general "correction resets confirmed" line below)
+    if (intent == "correction"
+            and not state.get("_changed_slots")
+            and not errors
+            and state.get("confirmed")):
+        state["confirmed"] = False
+        state["asking_for"] = None
+        return {"step": "ask", "reply": ask_what_to_change(lang)}
 
     # --- any error or correction invalidates a previous confirmation ---
     if errors or intent == "correction":
@@ -44,7 +83,12 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
     # --- validation errors: ask the user to fix the bad slot ---
     if errors:
         combined = "\n".join(errors)
-        state["asking_for"] = None
+        # A19: ask_for = first failed slot, else first missing
+        failed_slots = state.get("_failed_slots", [])
+        if failed_slots:
+            state["asking_for"] = failed_slots[0]
+        else:
+            state["asking_for"] = _first_missing(state)
         return {"step": "reask", "reply": messages.validation_error(combined, lang)}
 
     # --- user is confirming the summary ---
@@ -60,7 +104,9 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
         if not avail["available"]:
             state["confirmed"] = False
             nearest = avail.get("nearest", [])
-            state["asking_for"] = None
+            # N6: clear the taken time so it doesn't stay in state
+            state["time"] = None
+            state["asking_for"] = "time"
             return {
                 "step":    "suggest",
                 "reply":   messages.slot_unavailable(nearest, lang),
@@ -91,7 +137,9 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
     if not avail["available"]:
         nearest = avail.get("nearest", [])
         state["confirmed"] = False
-        state["asking_for"] = None
+        # N6: clear the taken time so it doesn't stay in state
+        state["time"] = None
+        state["asking_for"] = "time"
         return {
             "step":    "suggest",
             "reply":   messages.slot_unavailable(nearest, lang),

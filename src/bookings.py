@@ -20,7 +20,39 @@ def _load_bookings() -> list[dict]:
     if _BOOKINGS_FILE == _RUNTIME_FILE:
         _ensure_runtime()
     with open(_BOOKINGS_FILE, encoding="utf-8") as f:
-        return json.load(f)
+        data = json.load(f)
+    if not isinstance(data, list):
+        return data
+
+    # N-RT: merge any record from the committed sample that is absent from
+    # the runtime file and whose (instructor, date, time) is not already taken.
+    try:
+        with open(_SAMPLE_FILE, encoding="utf-8") as f:
+            sample = json.load(f)
+        if not isinstance(sample, list):
+            sample = []
+    except (json.JSONDecodeError, OSError):
+        sample = []
+
+    existing_ids   = {b.get("booking_id") for b in data}
+    existing_slots = {
+        (b.get("instructor", "").lower(), b.get("date"), b.get("time"))
+        for b in data
+    }
+    added = False
+    for record in sample:
+        slot = (record.get("instructor", "").lower(), record.get("date"), record.get("time"))
+        if record.get("booking_id") not in existing_ids and slot not in existing_slots:
+            data.append(record)
+            existing_ids.add(record.get("booking_id"))
+            existing_slots.add(slot)
+            added = True
+
+    if added:
+        with open(_BOOKINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+    return data
 
 
 def _load_instructors() -> list[dict]:

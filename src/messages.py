@@ -30,15 +30,31 @@ def greeting_bilingual() -> str:
     )
 
 
+def _instructor_names() -> list[str]:
+    """Load instructor names from data/instructors.json (used by ask_slot)."""
+    import json
+    from pathlib import Path
+    try:
+        _path = Path(__file__).parent.parent / "data" / "instructors.json"
+        with open(_path, encoding="utf-8") as f:
+            return [i["name"] for i in json.load(f)]
+    except (OSError, KeyError, ValueError):
+        return []
+
+
 def ask_slot(slot: str, lang: str) -> str:
+    if slot == "instructor":
+        names = _instructor_names()
+        listed = ", ".join(names) if names else "—"
+        if lang == "AR":
+            return f"مع أي دكتور/ة تريد الحجز؟ المتاحون: {listed}."
+        return f"Which instructor would you like to book with? Available: {listed}."
+
     prompts = {
-        "instructor": {
-            "AR": "مع أي دكتور/ة تريد الحجز؟",
-            "EN": "Which instructor would you like to book with?",
-        },
         "date": {
-            "AR": "ما هو التاريخ المناسب لك؟ (مثال: الأحد القادم، أو 2026-12-07)",
-            "EN": "What date works for you? (e.g. next Sunday, or 2026-12-07)",
+            # O2: removed hard-coded date
+            "AR": "ما هو التاريخ المناسب لك؟ (مثال: الأحد القادم)",
+            "EN": "What date works for you? (e.g. next Sunday)",
         },
         "time": {
             "AR": "في أي وقت تريد الموعد؟ (مثال: 10:00 أو 10:30)",
@@ -190,3 +206,17 @@ def key_error(lang: str) -> str:
     if lang == "AR":
         return "خطأ في الإعداد: مفتاح API مفقود أو غير صحيح. تحقق من ملف .env."
     return "Setup error: API key is missing or invalid. Check your .env file."
+
+
+def rate_limited(lang: str) -> str:
+    """Shown when every model attempt returns 429 (O7)."""
+    if lang == "AR":
+        return "تم الوصول إلى حد الاستخدام المجاني. يرجى الانتظار دقيقة وإعادة المحاولة."
+    return "Free usage limit reached. Please wait about a minute and try again."
+
+
+def storage_error(lang: str) -> str:
+    """Shown when bookings file cannot be read or written (A12)."""
+    if lang == "AR":
+        return "تعذّر قراءة أو حفظ الحجوزات. تحقق من صلاحيات المجلد وأعد المحاولة."
+    return "Could not read/save bookings. Check folder permissions and try again."

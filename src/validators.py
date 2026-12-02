@@ -33,6 +33,9 @@ def _parse_time(t: str) -> datetime | None:
 
 COURSE_CODE_RE = re.compile(r"^[A-Za-z]{2,4}\d{3,4}$")
 
+# A14: yes/no words that must be rejected as student names
+_YES_NO_WORDS = frozenset({"yes", "no", "ok", "okay", "نعم", "لا", "اي", "ايوه", "تمام"})
+
 _DAY_AR = {
     "Monday":    "الاثنين",
     "Tuesday":   "الثلاثاء",
@@ -170,6 +173,11 @@ def validate_slot(slot_name: str, value: str, state: dict) -> str | None:
             if AR:
                 return "الموضوع طويل جداً (200 حرف كحد أقصى)."
             return "Topic is too long (maximum 200 characters)."
+        # A14: topic must contain at least one letter
+        if not re.search(r'[A-Za-z؀-ۿ]', value):
+            if AR:
+                return "الموضوع يجب أن يحتوي على حرف واحد على الأقل."
+            return "Topic must contain at least one letter."
         return None
 
     if slot_name == "student_name":
@@ -186,6 +194,16 @@ def validate_slot(slot_name: str, value: str, state: dict) -> str | None:
             if AR:
                 return "الاسم لا يجب أن يحتوي على أرقام."
             return "Name should not contain numbers."
+        # A14: name must contain at least one letter
+        if not re.search(r'[A-Za-z؀-ۿ]', name):
+            if AR:
+                return "الاسم يجب أن يحتوي على حرف واحد على الأقل."
+            return "Name must contain at least one letter."
+        # A14: reject yes/no words
+        if name.lower() in _YES_NO_WORDS:
+            if AR:
+                return "الاسم يبدو مثل كلمة تأكيد/نفي. يرجى إدخال اسمك الكامل."
+            return "That looks like a yes/no word. Please enter your full name."
         return None
 
     if slot_name == "course_code":

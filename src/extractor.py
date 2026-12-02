@@ -71,19 +71,25 @@ def _parse_response(raw: str) -> dict | None:
 
     if not isinstance(data, dict):
         return None
-    if data.get("intent") not in _VALID_INTENTS:
+    # A13: intent must be a str in the allowed set (list/dict would raise TypeError)
+    _intent = data.get("intent")
+    if not isinstance(_intent, str) or _intent not in _VALID_INTENTS:
         return None
     if not isinstance(data.get("updates"), dict):
         return None
 
-    # Coerce values: strings stay strings, non-string non-None → str, blank → None
+    # A13: accept str/int/float; reject bool (subclass of int), list, dict
     def _coerce(val):
         if val is None:
+            return None
+        if isinstance(val, bool):
+            return None
+        if isinstance(val, (list, dict)):
             return None
         if isinstance(val, str):
             s = val.strip()
             return s if s else None
-        return str(val)
+        return str(val)   # int/float → "10", "09:00", etc.
 
     updates = {key: _coerce(data["updates"].get(key)) for key in _SLOT_KEYS}
 

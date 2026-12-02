@@ -24,8 +24,8 @@ load_dotenv()
 
 from src.extractor import ExtractionError, extract
 from src.llm_client import LLMError
-from src.messages import greeting_bilingual, key_error, llm_error
-from src.policy import detect_language, next_action
+from src.messages import ask_what_to_change, greeting_bilingual, key_error, llm_error
+from src.policy import detect_language, next_action, turn_language
 from src.state import apply_updates, new_state
 from src.theme import (
     LOGO_PATH,
@@ -127,13 +127,18 @@ def _has_user_messages() -> bool:
 
 
 def _reset_booking() -> None:
+    # A8: keep the previous conversation language across bookings
+    _prev_lang = st.session_state.booking_state.get("language", "EN")
     st.session_state.booking_state   = new_state()
+    st.session_state.booking_state["language"] = _prev_lang
     st.session_state.messages        = [{"role": "assistant", "content": greeting_bilingual(), "lang": "BI"}]
     st.session_state.done            = False
     st.session_state.last_changed    = None
     st.session_state.suggested_times = []
     st.session_state.confirm_cancel  = False
     st.session_state.pending_input   = None
+    st.session_state.pending_button_action = None
+    st.session_state.pending_button_text   = ""
 
 
 # ── rendering helpers ─────────────────────────────────────────────────────────
@@ -148,13 +153,7 @@ def _wrap_ltr(text: str) -> str:
 
 
 def _render_reply(content: str, lang: str) -> None:
-    """Render a chat message with the correct text direction.
-
-    - BI: bilingual greeting — AR block (RTL div) then EN block (plain markdown).
-    - EN: standard st.markdown (LTR, full markdown support).
-    - AR: RTL HTML div. Handles **bold**, LTR-wrapped numbers, optional trailing
-          ```json block.
-    """
+    """Render a chat message with the correct text direction."""
     if lang == "BI":
         parts = content.split("___BI___", 1)
         ar_part = parts[0].strip() if parts else ""
@@ -201,9 +200,13 @@ def _placeholder_for_step(state: dict, lang: str) -> str:
     if step in ("booked", "cancelled"):
         return "ابدأ حجز جديد…" if lang == "AR" else "Start a new booking…"
     if not state.get("instructor"):
-        return ("اكتب طلبك… مثال: موعد مع د. سارة بكرة الساعة 10"
+        # A5: use الأحد القادم instead of بكرة
+        return ("اكتب طلبك… مثال: موعد مع د. سارة الأحد القادم الساعة 10"
                 if lang == "AR"
                 else "Type your request… e.g. Book Dr. Khalid next Monday at 10:30")
+    # O1: check date before time
+    if asking_for == "date" or not state.get("date"):
+        return "مثال: الأحد القادم" if lang == "AR" else "e.g. next Sunday"
     if asking_for == "time" or not state.get("time"):
         return "مثال: الساعة 11" if lang == "AR" else "e.g. 10:30"
     if asking_for == "topic" or not state.get("topic"):
@@ -270,6 +273,10 @@ if "pending_input" not in st.session_state:
     st.session_state.pending_input = None
 if "confirm_cancel" not in st.session_state:
     st.session_state.confirm_cancel = False
+if "pending_button_action" not in st.session_state:
+    st.session_state.pending_button_action = None
+if "pending_button_text" not in st.session_state:
+    st.session_state.pending_button_text = ""
 
 _state   = st.session_state.booking_state
 _ui_lang = _state.get("language", "EN")
@@ -282,6 +289,10 @@ with st.sidebar:
     # 1. State panel
     slot_labels  = _SLOT_LABELS_AR if _ui_lang == "AR" else _SLOT_LABELS_EN
     last_changed = st.session_state.last_changed
+    # A6: last_changed is now a list; build a set for O(1) lookup
+    _changed_set = set(last_changed) if isinstance(last_changed, list) else (
+        {last_changed} if last_changed else set()
+    )
     rows: list[str] = []
     for slot in _REQUIRED_SLOTS:
         label = slot_labels[slot]
@@ -292,7 +303,7 @@ with st.sidebar:
         else:
             display = None
             status  = "missing"
-        rows.append(slot_row(label, display, status, changed=(slot == last_changed)))
+        rows.append(slot_row(label, display, status, changed=(slot in _changed_set)))
     # optional course_code row
     cc_val = _state.get("course_code")
     rows.append(slot_row(slot_labels["course_code"], cc_val, "ok" if cc_val else "missing"))
@@ -325,7 +336,8 @@ with st.sidebar:
             if st.button(no_lbl, key="cancel_no", use_container_width=True):
                 st.session_state.confirm_cancel = False
                 st.rerun()
-    elif is_booked:
+    elif is_booked or _state.get("step") == "cancelled":
+        # A10: show only New booking after booked or cancelled
         new_lbl = "حجز جديد" if _ui_lang == "AR" else "New booking"
         if st.button(new_lbl, key="sidebar_new", use_container_width=True):
             _reset_booking()
@@ -382,7 +394,7 @@ if not _has_user_messages():
     st.caption(_greet_lbl)
     _inst_cols = st.columns(len(_instructors))
     for _i, _inst in enumerate(_instructors):
-        _short = _inst["name"].replace(" (sample)", "")  # e.g. "Dr. Sara"
+        _short = _inst["name"].replace(" (sample)", "")
         with _inst_cols[_i]:
             if st.button(_short, key=f"inst_{_i}", use_container_width=True):
                 st.session_state.pending_input = (
@@ -392,7 +404,8 @@ if not _has_user_messages():
                 st.rerun()
     st.caption("أو جرّب مثال:" if _ui_lang == "AR" else "Or try an example:")
     _examples = [
-        "موعد مع د. سارة بكرة الساعة 10 عشان سؤال في الواجب",
+        # A5: replaced بكرة with الأحد القادم (Dr. Sara has Sunday 09:00-12:00)
+        "موعد مع د. سارة الأحد القادم الساعة 10 عشان سؤال في الواجب",
         "Book Dr. Khalid next Monday at 10:30 about my project",
         "I need to meet Dr. Lama next Thursday at 11 about my code",
     ]
@@ -417,7 +430,9 @@ elif _state.get("step") == "suggest":
                     st.rerun()
     _another_lbl = "يوم آخر" if _ui_lang == "AR" else "Another day"
     if st.button(_another_lbl, key="time_another"):
-        st.session_state.pending_input = _another_lbl
+        # N5: handle Another day in Python — no LLM call
+        st.session_state.pending_button_action = "another_day"
+        st.session_state.pending_button_text   = _another_lbl
         st.rerun()
 
 # ── quick replies after confirm: amber Confirm + Edit ─────────────────────────
@@ -431,8 +446,9 @@ elif _state.get("step") == "confirm":
     with _cc2:
         _edit_lbl = "تعديل" if _ui_lang == "AR" else "Edit"
         if st.button(_edit_lbl, key="btn_edit", use_container_width=True):
-            st.session_state.pending_input = ("أبغى أعدل" if _ui_lang == "AR"
-                                              else "I want to change something")
+            # A1: handle Edit in Python — no LLM call
+            st.session_state.pending_button_action = "edit"
+            st.session_state.pending_button_text   = _edit_lbl
             st.rerun()
 
 # ── chat input + pending-input resolution ────────────────────────────────────
@@ -443,163 +459,225 @@ if _is_done:
 else:
     _ph = _placeholder_for_step(_state, _ui_lang)
     _typed = st.chat_input(_ph)
-    _pending = st.session_state.pop("pending_input", None)
-    user_input = (_typed or _pending)
 
-    if user_input is not None:
-        user_input = user_input.strip()
+    # --- handle button-only actions (no LLM call needed) ---
+    _btn_action = st.session_state.pop("pending_button_action", None)
+    _btn_text   = st.session_state.pop("pending_button_text", "")
 
-        # --- input validation (warnings in conversation language, item 39) ---
-        if not user_input:
-            _warn = ("يرجى كتابة رسالة قبل الإرسال."
-                     if _ui_lang == "AR"
-                     else "Please type a message before sending.")
-            st.warning(_warn)
-            st.stop()
-
-        if len(user_input) > _MAX_INPUT_CHARS:
-            if _ui_lang == "AR":
-                _warn = f"رسالتك طويلة جداً ({len(user_input)} حرفاً). الحد الأقصى {_MAX_INPUT_CHARS} حرفاً."
-            else:
-                _warn = f"Your message is too long ({len(user_input)} chars). Max {_MAX_INPUT_CHARS}."
-            st.warning(_warn)
-            st.stop()
-
-        # --- detect language only if the message contains letters (item 18) ---
-        if re.search(r"[A-Za-z؀-ۿ]", user_input):
-            lang = detect_language(user_input)
-            st.session_state.booking_state["language"] = lang
-        else:
-            lang = st.session_state.booking_state.get("language", "EN")
-
-        # Clear last_changed before processing the new message
-        st.session_state.last_changed = None
-
-        today = str(date.today())
-        st.session_state.booking_state["_today"] = today
-
-        # Snapshot of slots before this message (to detect corrections)
-        _old_slots = {s: st.session_state.booking_state.get(s) for s in _REQUIRED_SLOTS}
-
-        # --- show user message immediately (with mw-user marker for ink bubble) ---
+    if _btn_action == "edit":
+        # A1: Edit button — just show ask_what_to_change, no LLM
+        lang = _ui_lang
         with st.chat_message("user"):
             st.markdown('<span class="mw-user" style="display:none"></span>',
                         unsafe_allow_html=True)
-            _render_reply(user_input, lang)
-        st.session_state.messages.append({"role": "user", "content": user_input, "lang": lang})
-
-        # --- call LLM + run dialogue logic ---
-        _spinner_msg = ("جاري التحقق من المواعيد…"
-                        if lang == "AR"
-                        else "Checking availability…")
-        step = "ask"  # default; will be overwritten on success
-        _correction_text = ""
-        _html_to_store: str | None = None
-        _json_to_store: str | None = None
-
+            _render_reply(_btn_text, lang)
+        st.session_state.messages.append({"role": "user", "content": _btn_text, "lang": lang})
+        st.session_state.booking_state["confirmed"]   = False
+        st.session_state.booking_state["asking_for"]  = None
+        st.session_state.booking_state["step"]        = "ask"
+        st.session_state.last_changed = None
+        _reply = ask_what_to_change(lang)
         with st.chat_message("assistant", avatar=_BOT_AVATAR):
-            with st.spinner(_spinner_msg):
-                reply = llm_error(lang)  # default; overwritten on success
-                action: dict = {}
-                try:
-                    extraction = extract(
-                        user_input,
-                        st.session_state.booking_state,
-                        today,
-                        prompt_version="v2",
-                    )
-                    intent  = extraction["intent"]
-                    updates = extraction["updates"]
-
-                    new_booking_state, errors = apply_updates(
-                        st.session_state.booking_state, updates
-                    )
-                    st.session_state.booking_state = new_booking_state
-
-                    action = next_action(st.session_state.booking_state, intent, errors)
-                    reply  = action["reply"]
-                    step   = action["step"]
-                    st.session_state.booking_state["step"] = step
-
-                    # Store nearest times so suggest buttons can render on rerun
-                    if step == "suggest":
-                        st.session_state.suggested_times = action.get("nearest", [])
-                    else:
-                        st.session_state.suggested_times = []
-
-                    if step in ("booked", "cancelled"):
-                        st.session_state.done = True
-
-                    # Detect which slot changed (for highlight + toast)
-                    _new_slots = {s: st.session_state.booking_state.get(s)
-                                  for s in _REQUIRED_SLOTS}
-                    for _s in _REQUIRED_SLOTS:
-                        if (_old_slots[_s] is not None
-                                and _new_slots[_s] is not None
-                                and _new_slots[_s] != _old_slots[_s]):
-                            st.session_state.last_changed = _s
-                            _slot_lbl = (_SLOT_LABELS_AR if lang == "AR"
-                                         else _SLOT_LABELS_EN)[_s]
-                            st.toast(
-                                f"{'تم تغيير' if lang == 'AR' else 'Updated'} {_slot_lbl}"
-                                f" → {_new_slots[_s]}"
-                            )
-                            break  # highlight at most one slot per turn
-
-                except LLMError as e:
-                    _msg = str(e)
-                    reply = key_error(lang) if ("API key" in _msg or "not set" in _msg) else llm_error(lang)
-                    print(f"[Mawid] LLMError: {_msg}")
-
-                except ExtractionError as e:
-                    reply = llm_error(lang)
-                    print(f"[Mawid] ExtractionError: {e}")
-
-                except Exception as e:  # item 4 — catch-all, never show traceback
-                    reply = llm_error(lang)
-                    print(f"[Mawid] Unexpected error: {type(e).__name__}: {e}")
-
-            # Correction prefix — shown for successful slot corrections only
-            if st.session_state.last_changed and step not in ("reask", "suggest"):
-                _cs = st.session_state.last_changed
-                _cv = st.session_state.booking_state.get(_cs, "")
-                _cl = (_SLOT_LABELS_AR if lang == "AR" else _SLOT_LABELS_EN).get(_cs, _cs)
-                if lang == "AR":
-                    _correction_text = f"تمام، غيّرت {_cl} فقط إلى {_cv} وباقي البيانات كما هي."
-                else:
-                    _correction_text = (
-                        f"Done, I updated {_cl} to {_cv} only — everything else stays the same."
-                    )
-                _render_reply(_correction_text, lang)
-
-            # Render reply as HTML card or plain text depending on step
-            if step == "confirm":
-                _fields = _build_summary_fields(st.session_state.booking_state, lang)
-                _html_to_store = summary_card_html(_fields)
-                st.markdown(_html_to_store, unsafe_allow_html=True)
-            elif step == "booked":
-                _bk_id = st.session_state.booking_state.get("booking_id", "")
-                _fields = _build_summary_fields(st.session_state.booking_state, lang)
-                _html_to_store = saved_card_html(_fields, _bk_id)
-                st.markdown(_html_to_store, unsafe_allow_html=True)
-                _json_to_store = _extract_json_str(reply)
-                if _json_to_store:
-                    st.code(_json_to_store, language="json")
-            elif step in ("reask", "suggest"):
-                _err_parts = reply.split("\n", 1)
-                _err_headline = _err_parts[0]
-                _err_detail = _err_parts[1].replace("\n", " ") if len(_err_parts) > 1 else ""
-                _html_to_store = error_card_html(_err_headline, _err_detail)
-                st.markdown(_html_to_store, unsafe_allow_html=True)
-            else:
-                _render_reply(reply, lang)
-
-        _msg_dict: dict = {"role": "assistant", "content": reply, "lang": lang}
-        if _html_to_store:
-            _msg_dict["html"] = _html_to_store
-        if _correction_text:
-            _msg_dict["correction_text"] = _correction_text
-        if _json_to_store:
-            _msg_dict["json_code"] = _json_to_store
-        st.session_state.messages.append(_msg_dict)
+            _render_reply(_reply, lang)
+        st.session_state.messages.append({"role": "assistant", "content": _reply, "lang": lang})
         st.rerun()
+
+    elif _btn_action == "another_day":
+        # N5: Another day button — clear date/time, ask for date, no LLM
+        lang = _ui_lang
+        with st.chat_message("user"):
+            st.markdown('<span class="mw-user" style="display:none"></span>',
+                        unsafe_allow_html=True)
+            _render_reply(_btn_text, lang)
+        st.session_state.messages.append({"role": "user", "content": _btn_text, "lang": lang})
+        st.session_state.booking_state["date"]        = None
+        st.session_state.booking_state["time"]        = None
+        st.session_state.booking_state["confirmed"]   = False
+        st.session_state.booking_state["asking_for"]  = "date"
+        st.session_state.booking_state["step"]        = "ask"
+        st.session_state.suggested_times              = []
+        st.session_state.last_changed                 = None
+        import src.messages as _msgs
+        _reply = _msgs.ask_slot("date", lang)
+        with st.chat_message("assistant", avatar=_BOT_AVATAR):
+            _render_reply(_reply, lang)
+        st.session_state.messages.append({"role": "assistant", "content": _reply, "lang": lang})
+        st.rerun()
+
+    else:
+        _pending    = st.session_state.pop("pending_input", None)
+        user_input  = (_typed or _pending)
+
+        if user_input is not None:
+            user_input = user_input.strip()
+
+            # --- input validation ---
+            if not user_input:
+                _warn = ("يرجى كتابة رسالة قبل الإرسال."
+                         if _ui_lang == "AR"
+                         else "Please type a message before sending.")
+                st.warning(_warn)
+                st.stop()
+
+            if len(user_input) > _MAX_INPUT_CHARS:
+                if _ui_lang == "AR":
+                    _warn = f"رسالتك طويلة جداً ({len(user_input)} حرفاً). الحد الأقصى {_MAX_INPUT_CHARS} حرفاً."
+                else:
+                    _warn = f"Your message is too long ({len(user_input)} chars). Max {_MAX_INPUT_CHARS}."
+                st.warning(_warn)
+                st.stop()
+
+            # A8: stable language detection
+            lang = turn_language(user_input, st.session_state.booking_state)
+            st.session_state.booking_state["language"] = lang
+
+            # A9: close the cancel box when any message is processed
+            st.session_state.confirm_cancel = False
+
+            # Clear last_changed before processing the new message
+            st.session_state.last_changed = None
+
+            today = str(date.today())
+            st.session_state.booking_state["_today"] = today
+
+            # Snapshot of slots before this message (to detect corrections)
+            _old_slots = {s: st.session_state.booking_state.get(s) for s in _REQUIRED_SLOTS}
+
+            # --- show user message immediately ---
+            with st.chat_message("user"):
+                st.markdown('<span class="mw-user" style="display:none"></span>',
+                            unsafe_allow_html=True)
+                _render_reply(user_input, lang)
+            st.session_state.messages.append({"role": "user", "content": user_input, "lang": lang})
+
+            # --- call LLM + run dialogue logic ---
+            _spinner_msg = ("جاري التحقق من المواعيد…"
+                            if lang == "AR"
+                            else "Checking availability…")
+            step = "ask"
+            _correction_text = ""
+            _html_to_store: str | None = None
+            _json_to_store: str | None = None
+
+            with st.chat_message("assistant", avatar=_BOT_AVATAR):
+                with st.spinner(_spinner_msg):
+                    reply = llm_error(lang)
+                    action: dict = {}
+                    try:
+                        extraction = extract(
+                            user_input,
+                            st.session_state.booking_state,
+                            today,
+                            prompt_version="v2",
+                        )
+                        intent  = extraction["intent"]
+                        updates = extraction["updates"]
+
+                        # A2: off_topic / cancel must never carry values
+                        if intent in ("off_topic", "cancel"):
+                            updates = {}
+
+                        # A12: work on a local copy; assign to session state only after success
+                        _working_state = dict(st.session_state.booking_state)
+                        _working_state, errors = apply_updates(_working_state, updates)
+
+                        action = next_action(_working_state, intent, errors)
+                        reply  = action["reply"]
+                        step   = action["step"]
+                        _working_state["step"] = step
+
+                        # Only assign after next_action succeeds (A12)
+                        st.session_state.booking_state = _working_state
+
+                        # Store nearest times so suggest buttons can render on rerun
+                        if step == "suggest":
+                            st.session_state.suggested_times = action.get("nearest", [])
+                        else:
+                            st.session_state.suggested_times = []
+
+                        if step in ("booked", "cancelled"):
+                            st.session_state.done = True
+                            # A9: close cancel box
+                            st.session_state.confirm_cancel = False
+
+                        # A6: detect ALL changed slots (only those with a previous value)
+                        _new_slots = {s: st.session_state.booking_state.get(s)
+                                      for s in _REQUIRED_SLOTS}
+                        _changed_in_turn = [
+                            s for s in _REQUIRED_SLOTS
+                            if (_old_slots[s] is not None
+                                and _new_slots[s] is not None
+                                and _new_slots[s] != _old_slots[s])
+                        ]
+                        st.session_state.last_changed = _changed_in_turn if _changed_in_turn else None
+                        for _cs in _changed_in_turn:
+                            _cv = _new_slots[_cs]
+                            _cl = (_SLOT_LABELS_AR if lang == "AR" else _SLOT_LABELS_EN).get(_cs, _cs)
+                            st.toast(
+                                f"{'تم تغيير' if lang == 'AR' else 'Updated'} {_cl}"
+                                f" -> {_cv}"
+                            )
+
+                    except LLMError as e:
+                        _msg = str(e)
+                        reply = key_error(lang) if ("API key" in _msg or "not set" in _msg) else llm_error(lang)
+                        print(f"[Mawid] LLMError: {_msg}")
+
+                    except ExtractionError as e:
+                        reply = llm_error(lang)
+                        print(f"[Mawid] ExtractionError: {e}")
+
+                    except Exception as e:
+                        reply = llm_error(lang)
+                        print(f"[Mawid] Unexpected error: {type(e).__name__}: {e}")
+
+                # A6: Correction prefix for ALL changed slots
+                _last_chg = st.session_state.last_changed
+                if _last_chg and step not in ("reask", "suggest"):
+                    _changed_list = _last_chg if isinstance(_last_chg, list) else [_last_chg]
+                    _cls_names = [(_SLOT_LABELS_AR if lang == "AR" else _SLOT_LABELS_EN).get(s, s)
+                                  for s in _changed_list]
+                    _cvs = [st.session_state.booking_state.get(s, "") for s in _changed_list]
+                    if lang == "AR":
+                        _parts = [f"{n} إلى {v}" for n, v in zip(_cls_names, _cvs)]
+                        _correction_text = (
+                            f"تمام، غيّرت {' و'.join(_parts)} وباقي البيانات كما هي."
+                        )
+                    else:
+                        _parts = [f"{n} to {v}" for n, v in zip(_cls_names, _cvs)]
+                        _correction_text = (
+                            f"Done, I updated {' and '.join(_parts)} — everything else stays the same."
+                        )
+                    _render_reply(_correction_text, lang)
+
+                # A7: Render reply as HTML card in conversation language
+                if step == "confirm":
+                    _fields = _build_summary_fields(st.session_state.booking_state, lang)
+                    _html_to_store = summary_card_html(_fields, lang)
+                    st.markdown(_html_to_store, unsafe_allow_html=True)
+                elif step == "booked":
+                    _bk_id = st.session_state.booking_state.get("booking_id", "")
+                    _fields = _build_summary_fields(st.session_state.booking_state, lang)
+                    _html_to_store = saved_card_html(_fields, _bk_id, lang)
+                    st.markdown(_html_to_store, unsafe_allow_html=True)
+                    _json_to_store = _extract_json_str(reply)
+                    if _json_to_store:
+                        st.code(_json_to_store, language="json")
+                elif step in ("reask", "suggest"):
+                    _err_parts = reply.split("\n", 1)
+                    _err_headline = _err_parts[0]
+                    _err_detail = _err_parts[1].replace("\n", " ") if len(_err_parts) > 1 else ""
+                    _html_to_store = error_card_html(_err_headline, _err_detail)
+                    st.markdown(_html_to_store, unsafe_allow_html=True)
+                else:
+                    _render_reply(reply, lang)
+
+            _msg_dict: dict = {"role": "assistant", "content": reply, "lang": lang}
+            if _html_to_store:
+                _msg_dict["html"] = _html_to_store
+            if _correction_text:
+                _msg_dict["correction_text"] = _correction_text
+            if _json_to_store:
+                _msg_dict["json_code"] = _json_to_store
+            st.session_state.messages.append(_msg_dict)
+            st.rerun()
