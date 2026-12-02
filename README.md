@@ -4,7 +4,7 @@
 
 ## Features
 
-- **Bilingual (Arabic / English):** Detects the user's language turn by turn and replies in the same language. Arabic replies are rendered right-to-left.
+- **Bilingual (Arabic / English):** Detects the user's language from each message and replies in the same language. The detected language is kept unchanged for digit-only input, course codes, short yes/ok words, and answers to name or topic questions. Arabic replies are rendered right-to-left.
 - **Multi-turn slot filling:** Collects five required fields (instructor, date, time, topic, student name) and one optional field (course code) across any number of turns.
 - **LLM-powered understanding:** Uses Gemini to interpret free-text input, resolve relative dates ("next Sunday", "بكرة"), and handle ambiguous expressions.
 - **Code-side validation:** All business rules are enforced by Python, not the LLM — office-hour windows, day restrictions, :00/:30 slots, future dates, and duplicate-booking checks.
@@ -79,8 +79,15 @@ This checks Python version, installed packages, the API key, and makes one live 
 
 ## Running the App
 
+**macOS / Linux (bash/zsh):**
 ```bash
 source .venv/bin/activate   # if not already active
+streamlit run src/app.py
+```
+
+**Windows PowerShell:**
+```powershell
+.\.venv\Scripts\Activate.ps1   # if not already active
 streamlit run src/app.py
 ```
 
@@ -143,9 +150,9 @@ LMMproject/           ← local folder name after git clone (repo name typo, kep
 │   └── bookings.json     # Committed sample with pre-booked slots (read-only)
 ├── tests/
 │   ├── run_tests.py      # Official T1–T5 runner (real Gemini)
-│   ├── test_phase2a.py   # Unit tests: validators, state, policy, edge cases (59 checks)
-│   ├── test_phase2b.py   # LLM stack smoke test (real Gemini, 10 checks)
-│   ├── test_app.py       # Streamlit smoke test (5 checks)
+│   ├── test_phase2a.py   # Unit tests: validators, state, policy, edge cases (run and check that all checks pass)
+│   ├── test_phase2b.py   # LLM stack smoke test (real Gemini, run and check that all checks pass)
+│   ├── test_app.py       # Streamlit smoke test (run and check that all checks pass)
 │   └── test_plan.md      # T1–T5 test plan with expected behavior
 ├── evaluation/
 │   ├── run_prompt_comparison.py  # v1 vs v2 comparison on real Gemini
