@@ -5,11 +5,12 @@ Per-request timeout: min(30 s, time remaining before 90 s deadline).
   HttpOptions.timeout is in milliseconds; a new client is created per attempt
   so the timeout is always tight against the deadline.
 Retry policy (primary model only):
-  - 503 / transport errors: up to 3 attempts with 1 s / 2 s backoffs.
+  - Every 5xx / transport error: up to 3 attempts with 1 s / 2 s backoffs.
+  - 5xx x 3: if all three attempts return 5xx, block the primary for 5 min.
   - 429: no retry on primary — immediately move to fallback and block the
     primary for 10 minutes (tracked in _primary_blocked_until).
-Fallback: switches to GEMINI_FALLBACK_MODEL after primary exhausts retries,
-  returns 404, or is currently rate-limited.
+Fallback: on 404, 429, rate-limit block, or after 5xx exhaustion, tries
+  GEMINI_FALLBACK_MODEL then GEMINI_FALLBACK_MODEL_2 in order.
 Logging: failure reason is printed to the terminal (no secrets logged).
 """
 from __future__ import annotations
@@ -35,9 +36,10 @@ for _mod in (_httpx2, _httpx):
 _TRANSPORT_ERRORS: tuple[type[Exception], ...] = tuple(_transport_exc)
 
 # ── constants ────────────────────────────────────────────────────────────────
-_TOTAL_DEADLINE_S = 90.0
-_MIN_REMAINING_S  = 5.0
-_PRIMARY_BLOCK_S  = 600.0   # block primary for 10 min on 429
+_TOTAL_DEADLINE_S    = 90.0
+_MIN_REMAINING_S     = 5.0
+_PRIMARY_BLOCK_S     = 600.0   # block primary for 10 min on 429
+_PRIMARY_5XX_BLOCK_S = 300.0   # block primary for 5 min on 5xx x3
 
 # module-level rate-limit state (survives across calls within one process)
 _primary_blocked_until: float = 0.0
@@ -50,6 +52,10 @@ class LLMError(Exception):
 
 class LLMKeyError(LLMError):
     """Raised when the API key is missing, invalid, or unauthorised (400/401/403)."""
+
+
+class LLMModelNotSetError(LLMKeyError):
+    """Raised when GEMINI_MODEL is not set in .env (a configuration error, not an API error)."""
 
 
 class LLMRateLimitError(LLMError):
@@ -105,10 +111,11 @@ def call_llm(
     Strategy
     --------
     1. If primary is not rate-limited, try it up to 3 times on 5xx/transport.
+       On 5xx x 3: block primary for 5 min and try fallbacks.
        On 429: skip to fallback immediately and block primary for 10 min.
        On 404: skip to fallback immediately.
     2. Per-request timeout = min(timeout_s, time left before deadline).
-    3. Try GEMINI_FALLBACK_MODEL once (same deadline check).
+    3. Try GEMINI_FALLBACK_MODEL, then GEMINI_FALLBACK_MODEL_2 (same deadline check).
     4. Raise LLMRateLimitError if every failure was 429; else raise LLMError.
     """
     global _primary_blocked_until, last_model_used
@@ -116,13 +123,14 @@ def call_llm(
     primary = os.environ.get("GEMINI_MODEL", "").strip()
 
     if not primary:
-        raise LLMKeyError("GEMINI_MODEL is not set in your .env file.")
+        raise LLMModelNotSetError("GEMINI_MODEL is not set in your .env file.")
 
     if deadline is None:
         deadline = time.monotonic() + _TOTAL_DEADLINE_S
 
     # O7: track whether every failure so far was a 429
     _saw_non_rate_limit = False
+    _primary_5xx_count = 0  # F-01: count 5xx failures on primary this call
 
     # ── primary model ────────────────────────────────────────────────────────
     now = time.monotonic()
@@ -162,9 +170,8 @@ def call_llm(
                         raise LLMKeyError(
                             "API key is invalid. Check your GOOGLE_API_KEY in .env."
                         )
-                    _saw_non_rate_limit = True
                     raise LLMError(
-                        f"The AI model returned an error (HTTP 400). Please try again."
+                        "The AI model returned an error (HTTP 400). Please try again."
                     )
                 if e.code == 404:
                     _saw_non_rate_limit = True
@@ -186,6 +193,7 @@ def call_llm(
                         f"server error ({e.code}) - {suffix}"
                     )
                     _saw_non_rate_limit = True
+                    _primary_5xx_count += 1
                 else:
                     _saw_non_rate_limit = True
                     raise LLMError(
@@ -207,6 +215,11 @@ def call_llm(
                 if rem < _MIN_REMAINING_S:
                     break
                 time.sleep(min(2 ** attempt, rem - _MIN_REMAINING_S))
+
+    # F-01: block primary for 5 min if all 3 attempts failed with 5xx
+    if _primary_5xx_count == 3:
+        _primary_blocked_until = time.monotonic() + _PRIMARY_5XX_BLOCK_S
+        print(f"[Mawid LLM] Primary '{primary}' blocked for 5 min after 5xx x3.")
 
     # ── fallback models (tried in order until one succeeds) ──────────────────
     fallback_models = [

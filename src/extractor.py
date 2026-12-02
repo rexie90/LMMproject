@@ -7,7 +7,7 @@ import json
 import re
 import time
 
-from src.llm_client import LLMError, call_llm
+from src.llm_client import call_llm
 from src.prompts import build_system_prompt
 
 _VALID_INTENTS = frozenset(

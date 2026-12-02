@@ -77,7 +77,6 @@ def build_system_prompt(version: str, today: str, state: dict) -> str:
 # ── v1: simple baseline ───────────────────────────────────────────────────────
 
 def _v1(today: str) -> str:
-    null_updates = json.dumps({k: None for k in _SLOT_KEYS}, ensure_ascii=False)
     skeleton = json.dumps(
         {"intent": "provide_info|correction|confirm|reject|cancel|off_topic",
          "updates": {k: None for k in _SLOT_KEYS}},

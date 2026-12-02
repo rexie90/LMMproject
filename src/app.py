@@ -6,7 +6,6 @@ sidebar state panel + office-hours box + actions + technical-info expander.
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from datetime import date
@@ -22,18 +21,22 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from src.bookings import BookingError
+import src.llm_client as _llm_client
+from src.bookings import BookingDataError, BookingError
 from src.extractor import ExtractionError, extract
-from src.llm_client import LLMError, LLMKeyError, LLMRateLimitError
+from src.llm_client import LLMError, LLMKeyError, LLMModelNotSetError, LLMRateLimitError
 from src.messages import (
     ask_what_to_change,
     greeting_bilingual,
     key_error,
     llm_error,
+    model_not_set_error,
     rate_limited,
+    storage_damaged,
     storage_error,
+    unreadable_reply,
 )
-from src.policy import detect_language, next_action, turn_language
+from src.policy import next_action, turn_language
 from src.state import apply_updates, new_state
 from src.theme import (
     LOGO_PATH,
@@ -367,7 +370,7 @@ with st.sidebar:
     expander_lbl = "معلومات تقنية" if _ui_lang == "AR" else "Technical Info"
     with st.expander(expander_lbl, expanded=False):
         _today_str  = str(date.today())
-        _model_name = os.environ.get("GEMINI_MODEL", "(not set)")
+        _model_name = _llm_client.last_model_used or "—"
         if _ui_lang == "AR":
             st.caption(f"التاريخ المرجعي: {_today_str}\nالنموذج: {_model_name}\nنسخة الـ prompt: v2")
         else:
@@ -626,6 +629,10 @@ else:
                                 f" -> {_cv}"
                             )
 
+                    except LLMModelNotSetError as e:
+                        reply = model_not_set_error(lang)
+                        print(f"[Mawid] LLMModelNotSetError: {e}")
+
                     except LLMKeyError as e:
                         reply = key_error(lang)
                         print(f"[Mawid] LLMKeyError: {e}")
@@ -638,12 +645,16 @@ else:
                         reply = llm_error(lang)
                         print(f"[Mawid] LLMError: {e}")
 
+                    except BookingDataError as e:
+                        reply = storage_damaged(lang)
+                        print(f"[Mawid] BookingDataError: {e}")
+
                     except BookingError as e:
                         reply = storage_error(lang)
                         print(f"[Mawid] BookingError: {e}")
 
                     except ExtractionError as e:
-                        reply = llm_error(lang)
+                        reply = unreadable_reply(lang)
                         print(f"[Mawid] ExtractionError: {e}")
 
                     except Exception as e:

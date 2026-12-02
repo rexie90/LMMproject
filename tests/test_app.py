@@ -92,7 +92,6 @@ check("A17: _bk_mod._BOOKINGS_FILE is temp (not runtime) in AppTest",
 # ── A1: Edit button handled in Python (no LLM call) ──────────────────────────
 print("\n--- A1: Edit button ---")
 import src.state as _st_mod
-import src.messages as _msgs_mod
 
 _fake_user_msg = {"role": "user", "content": "Book Dr. Sara next Sunday at 9", "lang": "EN"}
 

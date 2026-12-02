@@ -5,18 +5,6 @@ Every function accepts lang: str ("AR" | "EN") and returns the right version.
 from __future__ import annotations
 
 
-def greeting(lang: str) -> str:
-    if lang == "AR":
-        return (
-            "مرحباً! أنا مساعد حجز ساعات المكتب في جامعة أم القرى.\n"
-            "أخبرني باسم الدكتور/ة اللي تريد تحجز معه/ها."
-        )
-    return (
-        "Hello! I'm the office-hours booking assistant at Umm Al-Qura University.\n"
-        "Which instructor would you like to book an appointment with?"
-    )
-
-
 def greeting_bilingual() -> str:
     """Bilingual welcome shown at the start before the user's language is known.
     AR and EN blocks are separated by ___BI___ so _render_reply renders each with
@@ -177,24 +165,6 @@ def ask_what_to_change(lang: str) -> str:
     return "Of course. What would you like to change? (e.g. the date, time, or name)"
 
 
-def clarification_needed(slot: str, lang: str) -> str:
-    hints = {
-        "time": {
-            "AR": "لم أفهم الوقت. هل تقصد صباحاً أم مساءً؟ مثال: 10:00 أو 14:00",
-            "EN": "I couldn't understand the time. Do you mean AM or PM? Example: 10:00 or 14:00",
-        },
-        "date": {
-            "AR": "لم أفهم التاريخ. هل تقصد مثلاً 2026-12-07؟",
-            "EN": "I couldn't understand the date. Could you use a format like 2026-12-07?",
-        },
-    }
-    entry = hints.get(slot, {
-        "AR": "لم أفهم قصدك. هل يمكنك إعادة الصياغة؟",
-        "EN": "I didn't quite understand. Could you rephrase that?",
-    })
-    return entry[lang]
-
-
 def llm_error(lang: str) -> str:
     if lang == "AR":
         return "عذراً، واجهت مشكلة في الاتصال بالنموذج. يرجى المحاولة مجدداً."
@@ -202,10 +172,24 @@ def llm_error(lang: str) -> str:
 
 
 def key_error(lang: str) -> str:
-    """Shown when the API key is missing, invalid, or GEMINI_MODEL is not set."""
+    """Shown when the API key is missing or invalid (not for missing GEMINI_MODEL)."""
     if lang == "AR":
         return "خطأ في الإعداد: مفتاح API مفقود أو غير صحيح. تحقق من ملف .env."
     return "Setup error: API key is missing or invalid. Check your .env file."
+
+
+def model_not_set_error(lang: str) -> str:
+    """Shown when GEMINI_MODEL is not set in .env."""
+    if lang == "AR":
+        return "خطأ في الإعداد: GEMINI_MODEL غير محدد في ملف .env."
+    return "Setup error: GEMINI_MODEL is not set in .env."
+
+
+def unreadable_reply(lang: str) -> str:
+    """Shown when the AI reply could not be parsed as valid JSON."""
+    if lang == "AR":
+        return "لم أتمكن من فهم رد النموذج. يرجى إعادة صياغة رسالتك والمحاولة مجدداً."
+    return "The AI reply could not be understood. Please rephrase and try again."
 
 
 def rate_limited(lang: str) -> str:
@@ -216,7 +200,14 @@ def rate_limited(lang: str) -> str:
 
 
 def storage_error(lang: str) -> str:
-    """Shown when bookings file cannot be read or written (A12)."""
+    """Shown when bookings file cannot be written due to OS/permission error."""
     if lang == "AR":
-        return "تعذّر قراءة أو حفظ الحجوزات. تحقق من صلاحيات المجلد وأعد المحاولة."
-    return "Could not read/save bookings. Check folder permissions and try again."
+        return "تعذّر حفظ الحجوزات. تحقق من صلاحيات المجلد وأعد المحاولة."
+    return "Could not save bookings. Check folder permissions and try again."
+
+
+def storage_damaged(lang: str) -> str:
+    """Shown when bookings file content is invalid JSON or missing required keys."""
+    if lang == "AR":
+        return "ملف الحجوزات تالف. اطلب من الفريق إعادة ضبط data/bookings_runtime.json."
+    return "The bookings file is damaged. Ask the team to reset data/bookings_runtime.json."

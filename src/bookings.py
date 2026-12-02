@@ -20,7 +20,11 @@ _SAVE_LOCK = threading.Lock()
 
 
 class BookingError(Exception):
-    """Raised when the bookings file cannot be read or written."""
+    """Raised when the bookings file cannot be read or written (OS/permission errors)."""
+
+
+class BookingDataError(BookingError):
+    """Raised when the bookings file contains invalid or malformed data (JSON errors)."""
 
 
 def _ensure_runtime() -> None:
@@ -36,16 +40,16 @@ def _load_bookings() -> list[dict]:
         with open(_BOOKINGS_FILE, encoding="utf-8-sig") as f:
             data = json.load(f)
     except json.JSONDecodeError as exc:
-        raise BookingError(f"bookings file is not valid JSON: {exc}") from exc
+        raise BookingDataError(f"bookings file is not valid JSON: {exc}") from exc
     except OSError as exc:
         raise BookingError(f"cannot read bookings file: {exc}") from exc
 
     if not isinstance(data, list):
-        raise BookingError("bookings file must contain a JSON array.")
+        raise BookingDataError("bookings file must contain a JSON array.")
 
     for rec in data:
         if not isinstance(rec, dict) or not _REQUIRED_RECORD_KEYS.issubset(rec):
-            raise BookingError(f"bookings record is missing required keys: {rec}")
+            raise BookingDataError(f"bookings record is missing required keys: {rec}")
 
     # N-RT: merge any record from the committed sample that is absent from
     # the runtime file and whose (instructor, date, time) is not already taken.

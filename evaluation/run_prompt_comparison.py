@@ -16,7 +16,6 @@ Spaces out calls with sleeps to stay within free-tier rate limits.
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 import time
@@ -262,7 +261,7 @@ def run_case(case: dict) -> dict:
 
         print(f"    v1 raw: {result['v1_raw'][-1][:120]!r}")
         print(f"    v1 pass: {result['v1_passes'][-1]}")
-        print(f"  Sleeping 4 s...", flush=True)
+        print("  Sleeping 4 s...", flush=True)
         time.sleep(4)
 
         # ── v2 ────────────────────────────────────────────────────────────
@@ -286,7 +285,7 @@ def run_case(case: dict) -> dict:
         print(f"    v2 raw: {result['v2_raw'][-1][:120]!r}")
         print(f"    v2 pass: {result['v2_passes'][-1]}")
         if run_i < runs - 1:
-            print(f"  Sleeping 10 s between runs...", flush=True)
+            print("  Sleeping 10 s between runs...", flush=True)
             time.sleep(10)
 
     # Aggregate: PASS only if ALL runs pass
