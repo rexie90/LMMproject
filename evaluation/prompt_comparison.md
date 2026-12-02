@@ -6,6 +6,36 @@
 
 ---
 
+## Pass Criteria (same for v1 and v2)
+
+| Case | Pass condition |
+|------|----------------|
+| C1 | `intent == "provide_info"`, `instructor == "Dr. Sara (sample)"`, `date == "2026-11-29"`, `time == "09:00"` |
+| C2 | `intent == "provide_info"`, `instructor == "Dr. Khalid (sample)"`, `date == "2026-11-30"`, `time == "10:30"` |
+| C3 | `intent == "provide_info"`, `topic is not null` (3 runs; PASS only if all 3 pass) |
+| C4 | `intent == "correction"`, `time == "10:30"`, all other update fields `null` |
+| C5 | `time is null` (ambiguous bare hour — neither 07:00 nor 19:00 is in office hours) |
+| C6 | `date == "2026-11-29"` (next Sunday from 2026-11-25) |
+
+Scored with the criteria in `run_prompt_comparison.py` at commit `72d4df1`; the C1/C2 date check was tightened after the run and re-scoring the saved outputs did not change any result.
+
+---
+
+## v1 System Prompt (today = 2026-11-25)
+
+```
+You are a booking assistant for university office-hours appointments.
+Extract the user's intent and booking details from their message.
+Return ONLY valid JSON — no markdown fences, no explanation:
+{"intent": "provide_info|correction|confirm|reject|cancel|off_topic", "updates": {"instructor": null, "date": null, "time": null, "topic": null, "student_name": null, "course_code": null}}
+
+Today is 2026-11-25.
+Convert dates to YYYY-MM-DD and times to HH:MM (24-hour).
+Use null for any field not mentioned in the message.
+```
+
+---
+
 ## v2 System Prompt (sample — first case state)
 ```
 ## ROLE

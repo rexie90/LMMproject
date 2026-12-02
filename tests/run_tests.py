@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import subprocess
 import sys
 import time
@@ -173,18 +174,22 @@ def test_t1() -> None:
            act["step"] == "booked" and s.get("booking_id") is not None,
            "booking_id present" if s.get("booking_id") else "booking_id missing")
 
+    _t1_slots_ok = (
+        s.get("instructor") == "Dr. Khalid (sample)"
+        and s.get("date") == "2026-12-07"
+        and s.get("time") == "10:30"
+        and s.get("topic") is not None
+        and s.get("student_name") == "Sara Mohammed"
+    )
     record("T1", "Normal multi-turn EN", "slots",
            "(all turns)",
-           "instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30",
-           f"instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}",
-           s.get("instructor") == "Dr. Khalid (sample)"
-           and s.get("date") == "2026-12-07"
-           and s.get("time") == "10:30",
-           "All three slots match expected values" if (
-               s.get("instructor") == "Dr. Khalid (sample)"
-               and s.get("date") == "2026-12-07"
-               and s.get("time") == "10:30"
-           ) else f"Mismatch: instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}")
+           "instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30, topic filled, student_name=Sara Mohammed",
+           f"instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}, "
+           f"topic={s.get('topic')!r}, student_name={s.get('student_name')}",
+           _t1_slots_ok,
+           "All 5 required slots match expected values" if _t1_slots_ok
+           else f"Mismatch: instr={s.get('instructor')}, date={s.get('date')}, "
+                f"time={s.get('time')}, topic={s.get('topic')!r}, name={s.get('student_name')}")
 
 
 # ── T2: Single message all fields, Arabic ────────────────────────────────────
@@ -202,21 +207,28 @@ def test_t2() -> None:
         and s.get("instructor") == "Dr. Sara (sample)"
         and s.get("date") == "2026-11-29"
         and s.get("time") == "09:00"
+        and s.get("topic") is not None
+        and s.get("student_name") == "ريم الشمري"
     )
     record("T2", "Single message Arabic", 1,
            msg1,
-           "step=confirm, instructor=Dr. Sara (sample), date=2026-11-29, time=09:00",
-           f"step={act['step']}, slots={s.get('instructor')}, {s.get('date')}, {s.get('time')}",
+           "step=confirm, instructor=Dr. Sara (sample), date=2026-11-29, time=09:00, topic filled, student_name=ريم الشمري",
+           f"step={act['step']}, instr={s.get('instructor')}, date={s.get('date')}, "
+           f"time={s.get('time')}, topic={s.get('topic')!r}, name={s.get('student_name')}",
            _slots_ok,
-           "All slots extracted from one Arabic message" if _slots_ok else
-           f"slot mismatch or wrong step: instructor={s.get('instructor')}, date={s.get('date')}, time={s.get('time')}")
+           "All 5 slots extracted from one Arabic message" if _slots_ok else
+           f"slot mismatch or wrong step: instr={s.get('instructor')}, date={s.get('date')}, "
+           f"time={s.get('time')}, topic={s.get('topic')!r}, name={s.get('student_name')}")
 
+    _reply_has_arabic = bool(re.search(r"[؀-ۿ]", act["reply"]))
+    _lang_ok = s.get("language") == "AR" and _reply_has_arabic
     record("T2", "Single message Arabic", 1,
            msg1,
-           "reply language = AR",
-           f"language={s.get('language')}",
-           s.get("language") == "AR",
-           "Language detected as AR" if s.get("language") == "AR" else "Language was not AR")
+           "reply language = AR, reply text contains Arabic letters",
+           f"language={s.get('language')}, arabic_in_reply={_reply_has_arabic}",
+           _lang_ok,
+           "Language=AR and Arabic letters in reply" if _lang_ok else
+           f"language={s.get('language')}, arabic_in_reply={_reply_has_arabic}")
 
     if act["step"] == "confirm":
         s, ex, errs, act = turn(s, "نعم")
@@ -243,14 +255,16 @@ def test_t3() -> None:
     print_turn(1, msg1, act, ex)
     time.sleep(1)
 
-    _t3t1 = act["step"] == "suggest"
+    _nearest_t3 = act.get("nearest", [])
+    _t3t1_nearest = _nearest_t3 == ["09:30", "10:30"]
+    _t3t1 = act["step"] == "suggest" and _t3t1_nearest
     record("T3", "Booked slot", 1,
            msg1,
-           "step=suggest (slot unavailable), nearest slots returned",
-           f"step={act['step']}, reply={act['reply'][:60]}",
+           "step=suggest, nearest=['09:30', '10:30']",
+           f"step={act['step']}, nearest={_nearest_t3}",
            _t3t1,
-           "Conflict detected, nearest times offered" if _t3t1 else
-           f"Expected suggest, got step={act['step']}")
+           "Conflict detected; nearest=['09:30', '10:30']" if _t3t1 else
+           f"step={act['step']}, nearest={_nearest_t3}")
 
     # Turn 2 — pick an alternative time
     msg2 = "10:30"
@@ -389,19 +403,20 @@ def test_t5() -> None:
     # T5b — past date
     s = new_state(); s["language"] = "EN"
     s["instructor"] = "Dr. Khalid (sample)"
-    s, ex, errs, act = turn(s, "Book Dr. Khalid on December 1 2020 at 10:00")
+    _t5b_msg = "Book Dr. Khalid on December 1 2020 at 10:00"
+    s, ex, errs, act = turn(s, _t5b_msg)
     print_turn("5b", "Past date 2020-12-01", act, ex)
     _t5b = act["step"] == "reask"
     record("T5b", "Past date", 1,
-           "Book Dr. Khalid on December 1 2020 at 10:00",
-           "step=reask (date in the past)",
+           "[pre-set: instructor=Dr. Khalid (sample)] " + _t5b_msg,
+           "step=reask (date 2020-12-01 is in the past)",
            f"step={act['step']}, errors={errs[:1]}",
            _t5b,
            "Past date rejected with reask" if _t5b else f"Expected reask, got step={act['step']}")
     time.sleep(1)
 
     # T5c — outside office hours (Tuesday 10:00, Dr. Sara's Tue hours are 13:00-15:00)
-    _t5c_msg = "10:00 Tuesday"   # A24: CSV "input" = exact message sent
+    _t5c_msg = "10:00 Tuesday"
     s = new_state(); s["language"] = "EN"
     s["instructor"] = "Dr. Sara (sample)"
     s["date"] = "2026-12-01"   # Tuesday (use directly — no validator on pre-set state)
@@ -409,7 +424,7 @@ def test_t5() -> None:
     print_turn("5c", _t5c_msg, act, ex)
     _t5c = act["step"] == "reask"
     record("T5c", "Outside office hours", 1,
-           _t5c_msg,
+           "[pre-set: instructor=Dr. Sara (sample), date=2026-12-01] " + _t5c_msg,
            "step=reask (10:00 outside Dr. Sara Tue 13:00-15:00)",
            f"step={act['step']}, errors={errs[:1]}",
            _t5c,

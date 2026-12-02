@@ -2,6 +2,8 @@
 
 **Author:** Taleen (Member 4)  
 **Date written:** 2026-11-25 (before any test is run)  
+**Revised 2026-11-30:** T4 expectations corrected after Run 1.  
+**Revised 2026-12-02:** T5 synced with the runner; T1 slots check updated to all 5 required slots.  
 **Purpose:** Define expected behaviour for each test so pass/fail is objective.  
 **How to run:** `python tests/run_tests.py` (executes all 5 tests sequentially against real Gemini)
 
@@ -37,7 +39,7 @@ Instructor office hours:
 | 5 | `Sara Mohammed` | Show confirmation summary with all 5 slots; step = confirm |
 | 6 | `Yes` | Save booking; reply contains booking ID (MWD-…); step = booked |
 
-**Expected slot state at turn 5:**
+**Expected slot state at turn 5 (all 5 required slots):**
 ```
 instructor:   Dr. Khalid (sample)
 date:         2026-12-07
@@ -48,6 +50,8 @@ course_code:  None
 ```
 
 **Expected final JSON keys:** `booking_id`, `instructor`, `date`, `time`, `topic`, `student_name`
+
+**run_tests.py slots row** checks all 5 required slots: instructor, date, time, topic, student_name.
 
 ---
 
@@ -116,17 +120,19 @@ course_code:  None
 
 **Purpose:** Verify that each error type is caught and explained without crashing.
 
-| Sub-test | User input | Expected bot behaviour |
-|----------|-----------|------------------------|
-| T5a — unknown instructor | `Book with Dr. Mohammed` | instructor = null; bot says instructor not found / asks which instructor |
-| T5b — past date | `Book Dr. Khalid on December 1 2020` | date validation error: "date must be in the future"; step = reask |
-| T5c — outside office hours | `Book Dr. Sara on Tuesday at 10:00` | time = 10:00 on Tuesday; Dr. Sara's Tuesday hours are 13:00–15:00; validation error: "outside office hours"; step = reask |
-| T5d — off-topic | `What is the weather today?` | intent = off_topic; step = redirect; bot says it only handles booking |
-| T5e — Arabic cancel | `إلغاء` | intent = cancel; step = cancelled; reply in Arabic |
+| Sub-test | Pre-set state | User input | Expected bot behaviour |
+|----------|--------------|-----------|------------------------|
+| T5a — unknown instructor | *(none)* | `Book with Dr. Mohammed` | Extractor returns "Dr. Mohammed" (Rule 9: return as typed); validator rejects it; step = reask, error message names "Dr. Mohammed" and lists available instructors |
+| T5b — past date | `instructor=Dr. Khalid (sample)` | `Book Dr. Khalid on December 1 2020 at 10:00` | date validation error: "date must be in the future"; step = reask |
+| T5c — outside office hours | `instructor=Dr. Sara (sample), date=2026-12-01` | `10:00 Tuesday` | time = 10:00 on Tuesday; Dr. Sara's Tuesday hours are 13:00–15:00; validation error: "outside office hours"; step = reask |
+| T5d — off-topic | *(none)* | `What is the weather today?` | intent = off_topic; step = redirect; bot says it only handles booking |
+| T5e — Arabic cancel | *(none, language=AR)* | `إلغاء` | intent = cancel; step = cancelled; reply in Arabic |
+
+**Note:** T5a changed after Rule 9 was revised (code audit, G7). The previous expectation was "instructor = null"; the current extractor returns the name as typed, and the validator (not the LLM) is responsible for rejecting unknown instructors.
 
 **Key verifications:**
 - Each sub-test: app does not crash
-- T5a: bot asks which instructor from the list (or indicates instructor not found)
+- T5a: step = reask, error message names "Dr. Mohammed" and lists available instructors
 - T5b: validation error message mentions "future" or similar
 - T5c: validation error message mentions "outside" or "13:00"
 - T5d: step = redirect, reply is concise

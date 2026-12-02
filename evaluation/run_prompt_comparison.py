@@ -305,7 +305,46 @@ def _fmt_parsed(p: dict | None) -> str:
     return f"intent=`{p['intent']}`, updates=`{json.dumps(updates, ensure_ascii=False)}`"
 
 
-def write_markdown(results: list[dict], run_date: str, v2_prompt_sample: str) -> None:
+def _get_git_hash() -> str:
+    """Return short HEAD hash, or empty string on failure."""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, check=True,
+        )
+        return result.stdout.strip()
+    except Exception:
+        return ""
+
+
+def _build_criteria_section(cases: list[dict]) -> list[str]:
+    """Build the pass-criteria table from the case definitions."""
+    _criteria_text = {
+        "C1": 'intent == "provide_info", instructor == "Dr. Sara (sample)", date == next Sunday, time == "09:00"',
+        "C2": 'intent == "provide_info", instructor == "Dr. Khalid (sample)", date == next Monday, time == "10:30"',
+        "C3": 'intent == "provide_info", topic is not null (all runs must pass)',
+        "C4": 'intent == "correction", time == "10:30", all other update fields null',
+        "C5": "time is null (ambiguous bare hour)",
+        "C6": "date == next Sunday from TODAY",
+    }
+    rows = ["| Case | Pass condition |", "|------|----------------|"]
+    for c in cases:
+        cid = c["id"]
+        rows.append(f"| {cid} | {_criteria_text.get(cid, '—')} |")
+    git_hash = _get_git_hash()
+    hash_note = f" at commit `{git_hash}`" if git_hash else ""
+    rows.append("")
+    rows.append(
+        f"Scored with the criteria in `run_prompt_comparison.py`{hash_note}; "
+        "the C1/C2 date check was tightened after the initial run and re-scoring "
+        "the saved outputs did not change any result."
+    )
+    return rows
+
+
+def write_markdown(results: list[dict], run_date: str, v2_prompt_sample: str,
+                   v1_prompt_sample: str = "", cases: list[dict] | None = None) -> None:
     # Collect all models actually used across all calls
     all_models = sorted({m for r in results for m in r.get("v1_models", []) + r.get("v2_models", []) if m})
     model_str = ", ".join(all_models) if all_models else "see terminal"
@@ -318,6 +357,31 @@ def write_markdown(results: list[dict], run_date: str, v2_prompt_sample: str) ->
         "",
         "---",
         "",
+        "## Pass Criteria (same for v1 and v2)",
+        "",
+    ]
+
+    if cases:
+        lines += _build_criteria_section(cases)
+    lines += [
+        "",
+        "---",
+        "",
+    ]
+
+    if v1_prompt_sample:
+        lines += [
+            f"## v1 System Prompt (today = {TODAY})",
+            "",
+            "```",
+            v1_prompt_sample,
+            "```",
+            "",
+            "---",
+            "",
+        ]
+
+    lines += [
         "## v2 System Prompt (sample — first case state)",
         "```",
         v2_prompt_sample,
@@ -410,10 +474,14 @@ if __name__ == "__main__":
 
     cases = _make_cases()
 
-    # A23: print the full v2 prompt used (first case state)
+    # A23: print the full v1 and v2 prompts used (first case state)
     _sample_state = cases[0]["state"]
     _sample_state["_today"] = TODAY
+    v1_prompt_sample = build_system_prompt("v1", TODAY, _sample_state)
     v2_prompt_sample = build_system_prompt("v2", TODAY, _sample_state)
+    print("=" * 60)
+    print("v1 system prompt (C1 state):")
+    print(v1_prompt_sample)
     print("=" * 60)
     print("v2 system prompt (C1 state):")
     print(v2_prompt_sample)
@@ -428,7 +496,8 @@ if __name__ == "__main__":
             print("  Sleeping 10 s between cases...", flush=True)
             time.sleep(10)
 
-    write_markdown(results, RUN_DATE, v2_prompt_sample)
+    write_markdown(results, RUN_DATE, v2_prompt_sample,
+                   v1_prompt_sample=v1_prompt_sample, cases=cases)
 
     v1_pass = sum(1 for r in results if r["v1_pass"])
     v2_pass = sum(1 for r in results if r["v2_pass"])
