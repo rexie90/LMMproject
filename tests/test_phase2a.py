@@ -662,6 +662,69 @@ check("O11: call_llm has deadline parameter", "deadline" in _sig.parameters)
 _p = _sig.parameters["deadline"]
 check("O11: deadline defaults to None", _p.default is None)
 
+# ── Test 41: A16 — booking ID max+1 ──────────────────────────────────────────
+print("\n41. A16: booking ID = max existing seq + 1")
+import src.bookings as _bk41
+from pathlib import Path as _P41
+_tmp41 = _P41(tempfile.mktemp(suffix="_bk41.json"))
+_existing = [
+    {"booking_id": "MWD-20261207-0001", "instructor": "Dr. Sara (sample)",
+     "date": "2026-12-07", "time": "09:00", "topic": "T", "student_name": "S"},
+    {"booking_id": "MWD-20261207-0003", "instructor": "Dr. Sara (sample)",
+     "date": "2026-12-07", "time": "09:30", "topic": "T2", "student_name": "S2"},
+]
+import json as _j41
+_tmp41.write_text(_j41.dumps(_existing), encoding="utf-8")
+_bk41._BOOKINGS_FILE = _tmp41
+_st41 = new_state()
+_st41.update({"instructor": "Dr. Sara (sample)", "date": "2026-12-07",
+              "time": "10:00", "topic": "Test topic", "student_name": "Test User"})
+_new_id = _bk41.save_booking(_st41)
+check("A16: new ID is max+1 = 0004 (not len+1=0003)", _new_id == "MWD-20261207-0004")
+_bk41._BOOKINGS_FILE = _GLOBAL_TMP_BK
+_tmp41.unlink(missing_ok=True)
+
+# ── Test 42: A15 — book_if_available: two threads, one slot ──────────────────
+print("\n42. A15: book_if_available race condition")
+import threading as _th42
+import src.bookings as _bk42
+from src.bookings import book_if_available as _bia
+_tmp42 = _P41(tempfile.mktemp(suffix="_bk42.json"))
+# Start with empty bookings (Dr. Khalid has Sunday; use a Monday for Dr. Khalid)
+# Actually let's use Dr. Sara (sample) Sunday 10:00 which is a valid free slot
+_tmp42.write_text("[]", encoding="utf-8")
+_bk42._BOOKINGS_FILE = _tmp42
+_state42 = new_state()
+_state42.update({
+    "instructor": "Dr. Sara (sample)", "date": "2026-12-06",  # Sunday
+    "time": "10:00", "topic": "Race condition test", "student_name": "Thread User",
+    "_today": "2026-12-02",
+})
+_results42 = []
+_barrier = _th42.Barrier(2)
+
+def _book_thread():
+    _barrier.wait()
+    _r = _bia(dict(_state42))
+    _results42.append(_r)
+
+_t1 = _th42.Thread(target=_book_thread)
+_t2 = _th42.Thread(target=_book_thread)
+_t1.start(); _t2.start()
+_t1.join(); _t2.join()
+
+_booked_count = sum(1 for r in _results42 if r.get("booked"))
+_suggest_count = sum(1 for r in _results42 if not r.get("booked"))
+check("A15: exactly one thread booked the slot", _booked_count == 1)
+check("A15: exactly one thread got suggest", _suggest_count == 1)
+_saved42 = _j41.loads(_tmp42.read_text(encoding="utf-8"))
+_raced_slot = [r for r in _saved42
+               if r.get("instructor") == "Dr. Sara (sample)"
+               and r.get("date") == "2026-12-06" and r.get("time") == "10:00"]
+check("A15: exactly one record in file for the raced slot", len(_raced_slot) == 1)
+_bk42._BOOKINGS_FILE = _GLOBAL_TMP_BK
+_tmp42.unlink(missing_ok=True)
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 print("\n=== Summary ===")
 passed = sum(1 for _, r in results if r == PASS)

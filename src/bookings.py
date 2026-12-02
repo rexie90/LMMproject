@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
@@ -14,6 +15,8 @@ _BOOKINGS_FILE = _RUNTIME_FILE                       # patched by test runner to
 _REQUIRED_RECORD_KEYS = frozenset(
     {"booking_id", "instructor", "date", "time", "topic", "student_name"}
 )
+
+_SAVE_LOCK = threading.Lock()
 
 
 class BookingError(Exception):
@@ -177,6 +180,21 @@ def check_availability(instructor: str, date: str, time: str) -> dict:
     return {"available": False, "nearest": free[:2]}
 
 
+def _next_booking_id(bookings: list[dict], booking_date: str) -> str:
+    """A16: ID = max existing sequence for that date + 1 (default 1)."""
+    date_compact = booking_date.replace("-", "")
+    prefix = f"MWD-{date_compact}-"
+    existing_seqs = []
+    for b in bookings:
+        bid = b.get("booking_id", "")
+        if bid.startswith(prefix):
+            tail = bid[len(prefix):]
+            if tail.isdigit():
+                existing_seqs.append(int(tail))
+    seq = max(existing_seqs, default=0) + 1
+    return f"{prefix}{seq:04d}"
+
+
 def save_booking(state: dict) -> str:
     """
     Persist a confirmed booking to the runtime bookings file.
@@ -184,10 +202,7 @@ def save_booking(state: dict) -> str:
     """
     bookings = _load_bookings()
 
-    date_compact = state["date"].replace("-", "")
-    day_bookings = [b for b in bookings if b["date"] == state["date"]]
-    seq = len(day_bookings) + 1
-    booking_id = f"MWD-{date_compact}-{seq:04d}"
+    booking_id = _next_booking_id(bookings, state["date"])
 
     record: dict = {
         "booking_id":   booking_id,
@@ -204,3 +219,19 @@ def save_booking(state: dict) -> str:
     _write_atomic(bookings)
 
     return booking_id
+
+
+def book_if_available(state: dict) -> dict:
+    """
+    A15: Atomically check availability and save if free.
+
+    Returns:
+      {"booked": True,  "booking_id": "<id>"}
+      {"booked": False, "nearest":    ["HH:MM", ...]}
+    """
+    with _SAVE_LOCK:
+        avail = check_availability(state["instructor"], state["date"], state["time"])
+        if not avail["available"]:
+            return {"booked": False, "nearest": avail.get("nearest", [])}
+        booking_id = save_booking(state)
+        return {"booked": True, "booking_id": booking_id}

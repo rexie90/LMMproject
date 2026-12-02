@@ -44,7 +44,7 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
         "reply": "<string>"
       }
     """
-    from src.bookings import check_availability, save_booking
+    from src.bookings import book_if_available, check_availability
     lang = state.get("language", "EN")
 
     # N10: any slot that actually changed this turn invalidates a previous confirmation
@@ -99,11 +99,11 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
             state["confirmed"] = False
             state["asking_for"] = missing
             return {"step": "ask", "reply": messages.ask_slot(missing, lang)}
-        # Re-check availability at the moment of confirmation
-        avail = check_availability(state["instructor"], state["date"], state["time"])
-        if not avail["available"]:
+        # A15: atomically check + save under lock
+        result = book_if_available(state)
+        if not result["booked"]:
             state["confirmed"] = False
-            nearest = avail.get("nearest", [])
+            nearest = result.get("nearest", [])
             # N6: clear the taken time so it doesn't stay in state
             state["time"] = None
             state["asking_for"] = "time"
@@ -112,7 +112,7 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
                 "reply":   messages.slot_unavailable(nearest, lang),
                 "nearest": nearest,
             }
-        booking_id = save_booking(state)
+        booking_id = result["booking_id"]
         state["booking_id"] = booking_id
         state["asking_for"] = None
         return {
