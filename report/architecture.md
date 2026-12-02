@@ -63,3 +63,4 @@ flowchart LR
 
 **The model understands; the code decides.**  
 The LLM's only job is to extract *intent* and *slot values* from free text — including resolving relative dates using today's date provided in the prompt. All validation, availability checking, state management, and next-step logic are handled by deterministic Python code. This prevents the LLM from making booking decisions or producing inconsistent states, and makes the system testable without LLM calls for the core logic (see `tests/test_phase2a.py`).
+

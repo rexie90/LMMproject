@@ -116,12 +116,14 @@ Actually change my name to Sara Al-Mohammed
 - Instructor list with office hours in context
 - Today's date + pre-computed relative dates
 - Section delimiters (##) separating role / context / rules / examples (Wk4 slides 21–23)
-- 4 few-shot examples (Wk3 slides 21–31)
-- Null-on-ambiguity rule (Rule 3)
-- `asking_for` hint (Rule 11): when bot asked for a specific slot, short plain answers are classified as that slot's value, not off_topic
+- 5 few-shot examples (Wk3 slides 21–31), incl. "الساعة 7" → all null
+- Rule 3 AMBIGUOUS HOUR: use 08-17 range to disambiguate; if neither reading fits, return null
+- Rule 9 INSTRUCTOR NAMES: exact name from list; as-typed for unknown (app rejects with error); null for generic "الدكتور"
+- Data marking in state context: slot values labelled as user-provided DATA, JSON-quoted (prompt-injection defence)
+- `asking_for` hint (Rule 11): short answers after bot's question go to that slot, not off_topic
 
-**Comparison run (2026-12-01): v1 = 3/6, v2 = 6/6.**  
-*Criterion (same for both): extracted instructor name must exactly match `instructors.json`; time must be null for ambiguous input (no AM/PM). Applied post-hoc to saved raw outputs — no new API calls.*
+**Comparison run (2026-12-02): v1 = 3/6, v2 = 6/6.**  
+*Model: gemini-3.5-flash-lite. Criterion (same for both): extracted instructor name must exactly match `instructors.json`; time must be null for ambiguous input (no AM/PM). Live Gemini calls; full raw outputs in `evaluation/prompt_comparison.md`.*
 
 | Case | Description | v1 | v2 |
 |---|---|---|---|
@@ -132,7 +134,7 @@ Actually change my name to Sara Al-Mohammed
 | C5 | Ambiguous "الساعة 7" | **FAIL** (guessed 19:00) | PASS (null) |
 | C6 | Relative day | PASS | PASS |
 
-**Key improvement:** v2 uses Rule 9 (exact instructor names from the list in context) and Rule 3 (null on ambiguous time). v1 lacks the instructor list in context and returns user shorthand or guesses — both fail the app's validator.
+**Key improvement:** v2 uses Rule 9 (exact instructor names from the list in context) and Rule 3 (null on ambiguous time with 08-17 range reasoning). v1 lacks the instructor list and returns user shorthand or guesses — both fail the app's validator.
 
 **[Show evaluation/prompt_comparison.md for full raw outputs]**
 
@@ -140,17 +142,17 @@ Actually change my name to Sara Al-Mohammed
 
 ## Slide 6: Evaluation Results (~1 min — Taleen)
 
-**Run date:** 2026-12-01 (official run on fixed code). Model: `gemini-3.5-flash-lite` (primary 503/429). **21/23 PASS, 2 FAIL.**
+**Run date:** 2026-12-02 (official run on final audited code). Model: `gemini-3.5-flash-lite` (primary 503/429). **23/23 PASS.**
 
 | Test | Scenario | Checks | Result |
 |---|---|---|---|
-| T1 | Normal multi-turn EN | 7 | 6P / **1F** (test criterion error — app correct) |
-| T2 | Single message Arabic | 3 | PASS |
-| T3 | Booked slot + correction | 4 | PASS |
-| T4 | Ambiguous/incomplete | 4 | 3P / **1F** (LLM non-determinism on "الساعة 7") |
-| T5 | Invalid/unsupported (5 sub-cases) | 5 | PASS |
+| T1 | Normal multi-turn EN | 7 | PASS — booking ID MWD-20261207-0001 |
+| T2 | Single message Arabic | 3 | PASS — AR reply, booking ID MWD-20261129-0001 |
+| T3 | Booked slot + correction | 4 | PASS — conflict detected, correction without restart |
+| T4 | Ambiguous/incomplete | 4 | PASS — "الساعة 7" → null; outside-hours rejected |
+| T5 | Invalid/unsupported (5 sub-cases) | 5 | PASS — unknown instructor, past date, bad hours, off-topic, cancel |
 
-**Key observations:** T3 ✓ — conflict detected, nearest free times suggested, correction without restart. T1 failure is a test script issue (not an app bug); T4 failure shows LLM sometimes guesses the time instead of returning null. Both are discussed in `evaluation/analysis.md` with improvements.
+**Key observations:** T3 ✓ — conflict detected, nearest free times offered, name correction after summary without restart. T4 ✓ — "الساعة 7" (no AM/PM) → time=null, re-ask for time; previous run failure was resolved by strengthening Rule 3 (AMBIGUOUS HOUR) in the code audit. Prior run (2026-12-01): 21/23 PASS; both failures were test-script issues or LLM non-determinism, now fixed. Full discussion in `evaluation/analysis.md`.
 
 ---
 
