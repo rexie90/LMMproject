@@ -142,7 +142,7 @@ Actually change my name to Sara Al-Mohammed
 
 ## Slide 6: Evaluation Results (~1 min — Taleen)
 
-**Run date:** 2026-12-02 (official run on final audited code). Model: `gemini-3.5-flash-lite` (primary 503/429). **23/23 PASS.**
+**Run date:** 2026-12-02 (official run — final code). Model: `gemini-3.5-flash-lite` (primary 429 from the first call). **23/23 PASS.**
 
 | Test | Scenario | Checks | Result |
 |---|---|---|---|

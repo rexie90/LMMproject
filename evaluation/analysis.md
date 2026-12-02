@@ -2,14 +2,15 @@
 
 ## Test Run History
 
-Four runs were attempted. Runs 1–3 are kept as history (pre-audit code); **Run 4 (2026-12-02) on the final audited code is the official result.**
+Five runs were attempted. Runs 1–3 are kept as history (pre-audit code); Run 4 is history (audited code, before the final check); **Run 5 (2026-12-02) on the final code after the final check is the official result.**
 
 | Run | Date | Code state | Checks | Result |
 |---|---|---|---|---|
 | Run 1 | 2026-11-25 | Before B7-B10 fixes | 18 | 18/18 PASS |
 | Run 2 | 2026-11-30 | After B7-B10 fixes | Incomplete | 3 attempted, 3 PASS, rest HTTP 504 (server unavailable) |
 | Run 3 | 2026-12-01 | After B1-B10 fixes, before code audit (G1-G8) | 23 | 21/23 PASS, 2 FAIL |
-| **Run 4 (official)** | **2026-12-02** | **Final audited code (all G1–G8 fixes applied)** | **23** | **23/23 PASS** |
+| Run 4 | 2026-12-02 | Final audited code (all G1–G8 fixes applied; before the final check) | 23 | 23/23 PASS |
+| **Run 5 (official)** | **2026-12-02** | **Final code after the final check (G1–G5 of lina_final_check.md applied)** | **23** | **23/23 PASS** |
 
 ### Run 1 (2026-11-25) — History only (pre-audit code)
 
@@ -29,9 +30,9 @@ Gemini returned HTTP 503 (primary) and 504 (all fallbacks) throughout the sessio
 
 ---
 
-## T1–T5 Results (Official Run — 2026-12-02)
+## T1–T5 Results (Official Run — Run 5, 2026-12-02)
 
-**TODAY pin:** 2026-11-25. **Models:** gemini-3.8-flash (primary — 503 then 429); gemini-3.5-flash-lite (fallback, used for all 23 checks). Total elapsed: 82.8 s.
+**TODAY pin:** 2026-11-25. **Models:** gemini-3.8-flash (primary — 429 from the first call); gemini-3.5-flash-lite (fallback, used for all 23 checks). Total elapsed: 40.1 s.
 
 | ID | Name | Checks | Result |
 |---|---|---|---|
@@ -45,9 +46,9 @@ Gemini returned HTTP 503 (primary) and 504 (all fallbacks) throughout the sessio
 
 ## Failure Analysis
 
-### Official Run (2026-12-02) — No failures
+### Official Run — Run 5 (2026-12-02) — No failures
 
-23/23 PASS. The two failures from Run 3 were resolved by the code audit and confirmed fixed.
+23/23 PASS. The two failures from Run 3 were resolved by the code audit (Run 4) and the final check (Run 5) confirmed all fixes hold.
 
 ### Failures from Run 3 (2026-12-01) — resolved
 
@@ -63,9 +64,9 @@ Gemini returned HTTP 503 (primary) and 504 (all fallbacks) throughout the sessio
 **Root cause:** `gemini-3.5-flash-lite` resolved "الساعة 7" to 07:00 (7 AM) rather than returning null per Rule 3 of the v2 prompt. Rule 3 in the pre-audit prompt read: "If a time has no AM/PM context (e.g. bare '7'), return null for time." — this instruction was too vague.  
 **Resolution (G7):** Rule 3 was rewritten as "AMBIGUOUS HOUR": office hours are between 08:00 and 17:00; use the reading that falls inside that range (10 → 10:00, 2 → 14:00); if neither reading falls inside it (e.g. 7 → 07:00 or 19:00), return null. An explicit few-shot example for "الساعة 7" → all null was added. Run 4 T4 turn 3: **PASS** (time=null).
 
-### Observed issues (non-failure, Run 4)
+### Observed issues (non-failure, Run 5)
 
-1. **Primary model rate-limited (503 then 429).** `gemini-3.8-flash` returned 503 for the first several calls then 429. The fallback `gemini-3.5-flash-lite` handled all 23 LLM calls without user-visible degradation. Total elapsed: 82.8 s.
+1. **Primary model rate-limited (429 from the first call).** `gemini-3.8-flash` was already rate-limited when the run started (prior run had triggered the 10-minute block). The fallback `gemini-3.5-flash-lite` handled all 23 LLM calls without user-visible degradation. Total elapsed: 40.1 s.
 
 ---
 

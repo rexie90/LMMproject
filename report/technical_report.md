@@ -192,9 +192,9 @@ Five tests cover the main scenarios:
 
 ### 5.2 Official Test Results
 
-**Run date:** 2026-12-02 (official run on final audited code).  
+**Run date:** 2026-12-02 (official run on final code after the final check).  
 `state["_today"]="2026-11-25"` pinned for deterministic date validation.  
-**Model:** `gemini-3.8-flash` (primary — 503 then 429); `gemini-3.5-flash-lite` (fallback, used for all 23 checks). Total elapsed: 82.8 s.  
+**Model:** `gemini-3.8-flash` (primary — 429 from the first call); `gemini-3.5-flash-lite` (fallback, used for all 23 checks). Total elapsed: 40.1 s.  
 **Result: 23 PASS / 0 FAIL out of 23 checks** (see Appendix A for the full per-check table)
 
 | ID | Test Name | Checks | Result | Key Observation |
@@ -205,15 +205,11 @@ Five tests cover the main scenarios:
 | T4 | Ambiguous / incomplete | 4 | PASS | "الدكتور" → instructor=null ✓; "الساعة 7" → time=null ✓ (Rule 3 AMBIGUOUS HOUR); 07:00 rejected as outside hours ✓. |
 | T5 | Invalid / unsupported (5 sub-cases) | 5 | PASS | Unknown instructor, past date, outside hours, off-topic, Arabic cancel all handled gracefully. |
 
-**Previous runs:** A 2026-11-25 run returned 18/18 PASS on a smaller 18-check script (pre-B7-B10 fixes); a 2026-11-30 attempt halted by HTTP 504 after 3 checks; a 2026-12-01 run returned 21/23 PASS with two failures — a test-criterion error on T1 turn 5 (expected `step=ask`, correct answer is `step=confirm`), and LLM non-determinism on T4 turn 3 (`time="07:00"` returned instead of `null`). Both were fixed by the code audit: the test script was corrected (G8) and Rule 3 was strengthened with AMBIGUOUS HOUR reasoning (G7). The 2026-12-02 run on the final audited code is the first complete run with 23/23 PASS.
+**Previous runs:** A 2026-11-25 run returned 18/18 PASS on a smaller 18-check script (pre-B7-B10 fixes); a 2026-11-30 attempt halted by HTTP 504; a 2026-12-01 run returned 21/23 PASS — T1 turn 5 had a wrong expected step, and T4 turn 3 returned `time="07:00"` instead of `null`. Both were fixed (G8 corrected the criterion; G7 strengthened Rule 3). A 2026-12-02 run on the audited code (Run 4) confirmed 23/23 PASS; a final check then tightened the runner (T1/T2 verify all 5 required slots, T2 asserts Arabic letters in the reply, T3 asserts `nearest == ["09:30","10:30"]`, T5b/T5c record the pre-set state in the input), and Run 5 (2026-12-02, official) confirmed 23/23 PASS on this stricter script.
 
 ### 5.3 Manual Browser Testing
 
-Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layout, and sidebar state.
-
-**Session A (Arabic):** Attempting Dr. Sara on Monday returned an Arabic office-hours error; correcting to Sunday produced a bilingual confirmation summary with RTL layout. Booking confirmed as MWD-20261129-0001. *[Figure A — placeholder]*
-
-**Session B (English):** Attempting Dr. Khalid at 09:00 on Monday returned an English validation error (hours start at 10:00); correcting to 10:30 completed the flow. Booking confirmed as MWD-20261207-0001. *[Figure B — placeholder]*
+Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layout, and sidebar state. Session A (Arabic): Dr. Sara on Monday → office-hours error → corrected to Sunday → booking MWD-20261129-0001. Session B (English): Dr. Khalid at 09:00 → hours error → corrected to 10:30 → booking MWD-20261207-0001. *[Figures A–B — placeholders]*
 
 ---
 
@@ -273,33 +269,33 @@ All members contributed to the design discussions and the final presentation.
 
 ## Appendix A — Full T1–T5 Test Results
 
-**Run date:** 2026-12-02 (official run on final audited code). Model: `gemini-3.5-flash-lite` (see §5.2). Full CSV in `evaluation/test_results.csv`.
+**Run date:** 2026-12-02 (official run — Run 5 — on final code after the final check). Model: `gemini-3.5-flash-lite` (see §5.2). Full CSV in `evaluation/test_results.csv`.
 
 | ID | Check | Input (summary) | Expected | Actual | Pass |
 |---|---|---|---|---|---|
-| T1 | Turn 1 | "I want to book with Dr. Khalid" | step=ask | step=ask | PASS |
-| T1 | Turn 2 | "Monday December 7" | step=ask | step=ask | PASS |
-| T1 | Turn 3 | "10:30" | step=ask | step=ask | PASS |
-| T1 | Turn 4 | "I need help with my final project" | step=ask | step=ask | PASS |
-| T1 | Turn 5 | "Sara Mohammed" | step=confirm (last slot → summary shown) | step=confirm | PASS |
-| T1 | Final step | "Yes" | step=booked, booking_id | step=booked, ID=MWD-20261207-0001 | PASS |
-| T1 | Slots | All turns | instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30 | Dr. Khalid (sample), 2026-12-07, 10:30 | PASS |
-| T2 | Arabic all-slots step | "أبغى أحجز مع د.سارة…" | step=confirm, all slots filled | step=confirm, Dr. Sara (sample), 2026-11-29, 09:00 | PASS |
-| T2 | Arabic reply language | Same message | language=AR | language=AR | PASS |
-| T2 | Arabic confirm | "نعم" | step=booked, booking_id | step=booked, ID=MWD-20261129-0001 | PASS |
-| T3 | Booked slot → suggest | "Book Dr. Sara on December 13 at 10:00…" | step=suggest, nearest times listed | step=suggest, nearest: 09:30, 10:30 | PASS |
+| T1 | Turn 1 | "I want to book with Dr. Khalid" | step=ask | step=ask, errors=[] | PASS |
+| T1 | Turn 2 | "Monday December 7" | step=ask | step=ask, errors=[] | PASS |
+| T1 | Turn 3 | "10:30" | step=ask | step=ask, errors=[] | PASS |
+| T1 | Turn 4 | "I need help with my final project" | step=ask | step=ask, errors=[] | PASS |
+| T1 | Turn 5 | "Sara Mohammed" | step=confirm (all slots filled) | step=confirm, errors=[] | PASS |
+| T1 | Final step | "Yes" | step=booked, booking_id in reply | step=booked, reply=Booking confirmed! Your booking ID is: **MWD-20261207-0001** | PASS |
+| T1 | Slots | (all turns) | instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30, topic filled, student_name=Sara Mohammed | instructor=Dr. Khalid (sample), date=2026-12-07, time=10:30, topic='I need help with my final project', student_name=Sara Mohammed | PASS |
+| T2 | Arabic all-slots step | "أبغى أحجز مع د.سارة…" | step=confirm, instructor=Dr. Sara (sample), date=2026-11-29, time=09:00, topic filled, student_name=ريم الشمري | step=confirm, instr=Dr. Sara (sample), date=2026-11-29, time=09:00, topic='مشروع التخرج', name=ريم الشمري | PASS |
+| T2 | Arabic reply language | Same message | reply language = AR, reply text contains Arabic letters | language=AR, arabic_in_reply=True | PASS |
+| T2 | Arabic confirm | "نعم" | step=booked, booking_id in reply | step=booked, booking_id=MWD-20261129-0001 | PASS |
+| T3 | Booked slot → suggest | "Book Dr. Sara on December 13 at 10:00…" | step=suggest, nearest=['09:30', '10:30'] | step=suggest, nearest=['09:30', '10:30'] | PASS |
 | T3 | Pick free time | "10:30" | step=confirm, time=10:30 | step=confirm, time=10:30 | PASS |
-| T3 | Name correction | "Actually change my name to Lina Al-Nasser" | step=confirm, new name, time unchanged | step=confirm, Lina Al-Nasser, time=10:30 | PASS |
-| T3 | Final confirm | "Yes confirm" | step=booked, booking_id | step=booked, ID=MWD-20261213-0002 | PASS |
-| T4 | No instructor name | "أبغى أحجز مع الدكتور" | instructor=null, step=ask | instructor=None, step=ask | PASS |
-| T4 | Instructor resolved | "د. سارة" | instructor=Dr. Sara (sample), step=ask | instructor=Dr. Sara (sample), step=ask | PASS |
-| T4 | Ambiguous time | "الساعة 7" | time=null (no AM/PM — Rule 3 AMBIGUOUS HOUR) | time=null, step=ask | PASS |
-| T4 | Time outside hours | "الساعة 7 الصباح يوم الأحد" | step=reask (07:00 outside 09:00–12:00) | step=reask, AR error message | PASS |
-| T5a | Unknown instructor | "Book with Dr. Mohammed" | step=reask, error mentions unknown instructor | step=reask, error: "Unknown instructor 'Dr. Mohammed'" | PASS |
-| T5b | Past date | "Book Dr. Khalid on Dec 1 2020 at 10:00" | step=reask (past date) | step=reask, error: date in the past | PASS |
-| T5c | Outside office hours | "10:00 Tuesday" (Dr. Sara Tue 13:00–15:00) | step=reask (outside hours) | step=reask, error: outside hours | PASS |
+| T3 | Name correction | "Actually change my name to Lina Al-Nasser" | step=confirm, student_name=Lina Al-Nasser, instructor/date/time unchanged | step=confirm, name=Lina Al-Nasser, time=10:30 | PASS |
+| T3 | Final confirm | "Yes confirm" | step=booked, booking_id present | step=booked, booking_id=MWD-20261213-0002 | PASS |
+| T4 | No instructor name | "أبغى أحجز مع الدكتور" | instructor=null, step=ask (asking which instructor) | instructor=None, step=ask | PASS |
+| T4 | Instructor resolved | "د. سارة" | instructor=Dr. Sara (sample), step=ask (asking for date) | instructor=Dr. Sara (sample), step=ask | PASS |
+| T4 | Ambiguous time | "الساعة 7" | time=null (ambiguous), step=ask | time=None, step=ask | PASS |
+| T4 | Time outside hours | "الساعة 7 الصباح يوم الأحد" | step=reask (07:00 outside Dr. Sara's 09:00-12:00 hours) | step=reask, errors=['07:00 خارج ساعات مكتب Dr. Sara (sample) يوم الأحد (09:00–12:00).'] | PASS |
+| T5a | Unknown instructor | "Book with Dr. Mohammed" | step=reask, error mentions unknown instructor | step=reask, errors=["Unknown instructor 'Dr. Mohammed'. Available: Dr. Sara (sample), Dr. Khalid (sample), Dr. Lama (sample)."] | PASS |
+| T5b | Past date | "[pre-set: instructor=Dr. Khalid (sample)] Book Dr. Khalid on December 1 2020 at 10:00" | step=reask (date 2020-12-01 is in the past) | step=reask, errors=['Date 2020-12-01 is in the past. Please choose a future date.'] | PASS |
+| T5c | Outside office hours | "[pre-set: instructor=Dr. Sara (sample), date=2026-12-01] 10:00 Tuesday" | step=reask (10:00 outside Dr. Sara Tue 13:00-15:00) | step=reask, errors=["10:00 is outside Dr. Sara (sample)'s office hours on Tuesday (13:00–15:00)."] | PASS |
 | T5d | Off-topic | "What is the weather today?" | intent=off_topic, step=redirect | intent=off_topic, step=redirect | PASS |
-| T5e | Arabic cancel | "إلغاء" | intent=cancel, step=cancelled, AR reply | intent=cancel, step=cancelled, lang=AR | PASS |
+| T5e | Arabic cancel | "إلغاء" | intent=cancel, step=cancelled, reply in Arabic | intent=cancel, step=cancelled, lang=AR | PASS |
 
 ---
 
