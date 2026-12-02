@@ -17,29 +17,42 @@
 
 ### Prerequisites
 
-- Python 3.11
+- Python 3.11+
 - A free [Google AI Studio](https://aistudio.google.com/) account for a Gemini API key
 
 ### Steps
+
+**macOS / Linux:**
 
 ```bash
 # 1. Clone the repo
 git clone https://github.com/rexie90/LMMproject.git
 cd LMMproject
-# Note: the local folder will be named "LMMproject" (repo name has a typo — keep it).
 
 # 2. Create and activate a virtual environment
 python3.11 -m venv .venv
-source .venv/bin/activate          # macOS / Linux (bash or zsh)
-# .venv\Scripts\activate.bat       # Windows Command Prompt
-# .venv\Scripts\Activate.ps1       # Windows PowerShell
-# source .venv/Scripts/activate    # Windows Git Bash
+source .venv/bin/activate          # bash / zsh
 
 # 3. Install dependencies
 pip install -r requirements.txt
 
 # 4. Configure environment
 cp .env.example .env
+# Open .env and replace "your_api_key_here" with your real key
+```
+
+**Windows PowerShell:**
+
+```powershell
+git clone https://github.com/rexie90/LMMproject.git
+cd LMMproject
+
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# If blocked: Set-ExecutionPolicy -Scope Process Bypass
+
+pip install -r requirements.txt
+copy .env.example .env
 # Open .env and replace "your_api_key_here" with your real key
 ```
 
@@ -92,9 +105,8 @@ Click **New booking** to clear the state and start over.
 
 ```bash
 # Unit tests (no API calls, deterministic)
-python tests/test_phase2a.py     # 59 checks: validators, state, policy, edge cases
-python tests/test_phase2b.py     # 10 checks: LLM stack smoke test (requires API key)
-python tests/test_app.py         # 5 checks: Streamlit UI smoke test
+python tests/test_phase2a.py     # validators, state, policy, edge cases
+python tests/test_app.py         # Streamlit UI smoke test
 
 # Official T1–T5 (real Gemini calls — requires API key)
 python tests/run_tests.py        # writes evaluation/test_results.csv
@@ -102,6 +114,8 @@ python tests/run_tests.py        # writes evaluation/test_results.csv
 # Prompt comparison (real Gemini calls)
 python evaluation/run_prompt_comparison.py   # writes evaluation/prompt_comparison.md
 ```
+
+> **Reset demo bookings:** Delete `data/bookings_runtime.json` — it is recreated automatically from `data/bookings.json` on the next run.
 
 ## Project Structure
 

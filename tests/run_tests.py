@@ -26,13 +26,17 @@ load_dotenv(dotenv_path=".env")
 import shutil
 from pathlib import Path
 
+from datetime import date as _date_cls
+
+import src.llm_client as _llm_mod
 from src.extractor import ExtractionError, extract
 from src.llm_client import LLMError
-from src.policy import detect_language, next_action
+from src.policy import next_action, turn_language
 from src.state import apply_updates, new_state
 import src.bookings as _bk
 
 TODAY = "2026-11-25"
+RUN_DATE = str(_date_cls.today())
 CSV_PATH = "evaluation/test_results.csv"
 os.makedirs("evaluation", exist_ok=True)
 
@@ -60,16 +64,21 @@ def _teardown_tmp_bookings() -> None:
 def turn(state: dict, message: str) -> tuple[dict, dict, list[str], dict]:
     """
     Run one dialogue turn.
-    - Sets state["_today"] = TODAY so validators use the fixed test date,
-      not the computer's real clock. This keeps tests valid after Dec 7.
+    - A8: uses turn_language for stable language detection.
+    - A2: applies no updates on off_topic/cancel.
+    - Sets state["_today"] = TODAY so validators use the fixed test date.
     Returns (updated_state, extraction, errors, action).
     Raises LLMError or ExtractionError on failure.
     """
-    lang = detect_language(message)
+    lang = turn_language(message, state)
     state["language"] = lang
     state["_today"] = TODAY          # pin today for validators
     extraction = extract(message, state, TODAY, prompt_version="v2")
-    new_st, errors = apply_updates(state, extraction["updates"])
+    updates = extraction["updates"]
+    # A2: off_topic / cancel must never carry values
+    if extraction["intent"] in ("off_topic", "cancel"):
+        updates = {}
+    new_st, errors = apply_updates(state, updates)
     new_st["_today"] = TODAY         # carry forward in updated state
     action = next_action(new_st, extraction["intent"], errors)
     new_st["step"] = action["step"]  # keep step in state
@@ -87,7 +96,8 @@ def print_turn(n: int | str, msg: str, action: dict, extraction: dict) -> None:
 
 # ── CSV writer ────────────────────────────────────────────────────────────────
 
-FIELDNAMES = ["id", "name", "turn", "input", "expected", "actual", "pass", "reason"]
+FIELDNAMES = ["id", "name", "turn", "input", "expected", "actual", "pass", "reason",
+              "run_date", "model_used"]
 rows: list[dict] = []
 
 
@@ -102,14 +112,16 @@ def record(
     reason: str,
 ) -> None:
     rows.append({
-        "id":      test_id,
-        "name":    name,
-        "turn":    turn_n,
-        "input":   user_input,
-        "expected": expected,
-        "actual":  actual,
-        "pass":    "PASS" if passed else "FAIL",
-        "reason":  reason,
+        "id":        test_id,
+        "name":      name,
+        "turn":      turn_n,
+        "input":     user_input,
+        "expected":  expected,
+        "actual":    actual,
+        "pass":      "PASS" if passed else "FAIL",
+        "reason":    reason,
+        "run_date":  RUN_DATE,
+        "model_used": _llm_mod.last_model_used or "",
     })
     status = "PASS" if passed else "FAIL"
     print(f"    [{status}] {expected[:70]}")
@@ -329,14 +341,14 @@ def test_t4() -> None:
     print_turn(3, msg3, act, ex)
     time.sleep(1)
 
-    _t4t3 = ex["updates"].get("time") is None
+    _t4t3 = ex["updates"].get("time") is None and act["step"] == "ask"
     record("T4", "Ambiguous time (no AM/PM)", 3,
            msg3,
-           "time=null (ambiguous), step=ask (asking for missing slot)",
+           "time=null (ambiguous), step=ask",
            f"time={ex['updates'].get('time')}, step={act['step']}",
            _t4t3,
-           "Ambiguous time correctly returned as null" if _t4t3 else
-           f"time was {ex['updates'].get('time')} (should be null for bare '7')")
+           "Ambiguous time correctly returned as null, step=ask" if _t4t3 else
+           f"time was {ex['updates'].get('time')}, step={act['step']}")
 
     # Turn 4 — explicit 7 AM → outside Dr. Sara's hours
     msg4 = "الساعة 7 الصباح يوم الأحد"
@@ -359,19 +371,20 @@ def test_t4() -> None:
 def test_t5() -> None:
     print("\n── T5: Invalid / unsupported inputs ──")
 
-    # T5a — unknown instructor: extractor should return null; validator confirms
+    # T5a — unknown instructor: G7 N11 makes extractor return as-typed name;
+    # validator rejects it and returns step=reask with error mentioning the name.
+    _t5a_msg = "Book with Dr. Mohammed"
     s = new_state(); s["language"] = "EN"
-    s, ex, errs, act = turn(s, "Book with Dr. Mohammed")
-    print_turn("5a", "Book with Dr. Mohammed", act, ex)
-    _t5a_inst_null = ex["updates"].get("instructor") is None
-    _t5a_ok = _t5a_inst_null or act["step"] in ("ask", "reask")
+    s, ex, errs, act = turn(s, _t5a_msg)
+    print_turn("5a", _t5a_msg, act, ex)
+    _t5a_ok = act["step"] == "reask" and any("Mohammed" in e or "Dr. Mohammed" in e for e in errs)
     record("T5a", "Unknown instructor", 1,
-           "Book with Dr. Mohammed",
-           "instructor=null (extractor returns null for unknown name); step=ask",
-           f"instructor={ex['updates'].get('instructor')}, step={act['step']}",
+           _t5a_msg,
+           "step=reask, error mentions unknown instructor",
+           f"step={act['step']}, errors={errs[:1]}",
            _t5a_ok,
-           "Unknown instructor returned null by extractor" if _t5a_inst_null else
-           f"instructor was not null but step={act['step']} (may still be acceptable)")
+           "Unknown instructor rejected with reask and error message" if _t5a_ok else
+           f"step={act['step']}, errors={errs[:1]}")
     time.sleep(1)
 
     # T5b — past date
@@ -389,15 +402,16 @@ def test_t5() -> None:
     time.sleep(1)
 
     # T5c — outside office hours (Tuesday 10:00, Dr. Sara's Tue hours are 13:00-15:00)
+    _t5c_msg = "10:00 Tuesday"   # A24: CSV "input" = exact message sent
     s = new_state(); s["language"] = "EN"
     s["instructor"] = "Dr. Sara (sample)"
     s["date"] = "2026-12-01"   # Tuesday (use directly — no validator on pre-set state)
-    s, ex, errs, act = turn(s, "10:00 Tuesday")
-    print_turn("5c", "10:00 on Dr. Sara Tuesday (outside hours)", act, ex)
+    s, ex, errs, act = turn(s, _t5c_msg)
+    print_turn("5c", _t5c_msg, act, ex)
     _t5c = act["step"] == "reask"
     record("T5c", "Outside office hours", 1,
-           "10:00 on Dr. Sara Tuesday (13:00-15:00 only)",
-           "step=reask (time outside office hours)",
+           _t5c_msg,
+           "step=reask (10:00 outside Dr. Sara Tue 13:00-15:00)",
            f"step={act['step']}, errors={errs[:1]}",
            _t5c,
            "Time outside hours rejected with reask" if _t5c else f"Expected reask, got step={act['step']}")
@@ -435,27 +449,31 @@ def test_t5() -> None:
 
 if __name__ == "__main__":
     total_start = time.monotonic()
-    print("=== Mawid T1–T5 Test Run ===")
-    print(f"Today: {TODAY}  |  CSV: {CSV_PATH}\n")
+    print("=== Mawid T1-T5 Test Run ===")
+    print(f"Today (fixed): {TODAY}  |  Run date: {RUN_DATE}  |  CSV: {CSV_PATH}\n")
 
     _setup_tmp_bookings()
     try:
         for test_fn in [test_t1, test_t2, test_t3, test_t4, test_t5]:
             try:
                 test_fn()
-            except (LLMError, ExtractionError) as e:
-                print(f"  [ERROR] {type(e).__name__}: {e}")
-                rows.append({"id": test_fn.__name__, "name": "ERROR", "turn": "?",
-                             "input": "", "expected": "", "actual": str(e),
-                             "pass": "FAIL", "reason": type(e).__name__})
-
-        save_csv()
+            except Exception as e:
+                # A24: catch any exception, record ERROR row, continue
+                print(f"  [ERROR] {test_fn.__name__}: {type(e).__name__}: {e}")
+                rows.append({
+                    "id": test_fn.__name__, "name": "ERROR", "turn": "?",
+                    "input": "", "expected": "", "actual": str(e)[:200],
+                    "pass": "ERROR", "reason": type(e).__name__,
+                    "run_date": RUN_DATE, "model_used": _llm_mod.last_model_used or "",
+                })
     finally:
+        # A24: always write the CSV, even on exception
+        save_csv()
         _teardown_tmp_bookings()
 
     passed = sum(1 for r in rows if r["pass"] == "PASS")
-    failed = sum(1 for r in rows if r["pass"] == "FAIL")
-    print(f"\n=== Summary: {passed} PASS / {failed} FAIL out of {len(rows)} checks ===")
+    failed = sum(1 for r in rows if r["pass"] in ("FAIL", "ERROR"))
+    print(f"\n=== Summary: {passed} PASS / {failed} FAIL/ERROR out of {len(rows)} checks ===")
     print(f"Total elapsed: {time.monotonic() - total_start:.1f} s")
 
     # Verify data/bookings.json was not modified by the test run

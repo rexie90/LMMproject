@@ -29,11 +29,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dotenv import load_dotenv
 load_dotenv(dotenv_path=".env")
 
+from datetime import date as _date_cls
+
+import src.llm_client as llm_client
 from src.llm_client import LLMError, call_llm
 from src.prompts import build_system_prompt
 from src.state import new_state
 
 TODAY = "2026-11-25"
+RUN_DATE = str(_date_cls.today())
 OUT_PATH = Path("evaluation/prompt_comparison.md")
 
 
@@ -99,46 +103,34 @@ def _make_cases() -> list[dict]:
     # C6: Relative day — Arabic "الأحد الجاي" (Track C input)
     s6 = new_state(); s6["language"] = "AR"; s6["_today"] = TODAY
 
-    # Shared pass functions: same criterion for v1 and v2 where both should pass,
-    # different only where v2 is expected to outperform v1.
-    def _c1_pass(p):
-        return (
-            p is not None
-            and p["intent"] == "provide_info"
-            and p["updates"].get("instructor") is not None
-            and p["updates"].get("date") is not None
-            and p["updates"].get("time") is not None
-        )
+    # A23: ONE pass function per case, used for BOTH v1 and v2.
+    # C6 next Sunday is computed from TODAY (same as the prompt's week table).
+    from datetime import date as _d, timedelta as _td
+    _today_d = _d.fromisoformat(TODAY)
+    _days_to_sun = (6 - _today_d.weekday() + 7) % 7 or 7
+    _next_sunday = str(_today_d + _td(days=_days_to_sun))
 
-    def _c1_v2_pass(p):
+    def _c1_pass(p):
+        # C1/C2: instructor == exact canonical name AND date AND time
         return (
             p is not None
             and p["intent"] == "provide_info"
             and _has_exact_instructor(p, "Dr. Sara (sample)")
             and p["updates"].get("date") is not None
             and p["updates"].get("time") == "09:00"
-            and p["updates"].get("topic") is not None
-            and p["updates"].get("student_name") is not None
         )
 
     def _c2_pass(p):
         return (
             p is not None
             and p["intent"] == "provide_info"
-            and p["updates"].get("instructor") is not None
-            and p["updates"].get("time") == "10:30"
-        )
-
-    def _c2_v2_pass(p):
-        return (
-            p is not None
-            and p["intent"] == "provide_info"
             and _has_exact_instructor(p, "Dr. Khalid (sample)")
+            and p["updates"].get("date") is not None
             and p["updates"].get("time") == "10:30"
-            and p["updates"].get("topic") is not None
         )
 
     def _c3_pass(p):
+        # C3: intent == provide_info AND topic is not null
         return (
             p is not None
             and p["intent"] == "provide_info"
@@ -146,25 +138,27 @@ def _make_cases() -> list[dict]:
         )
 
     def _c4_pass(p):
+        # C4: intent == correction AND time == "10:30" AND all other slots null
+        if p is None or p["intent"] != "correction":
+            return False
+        upd = p["updates"]
         return (
-            p is not None
-            and p["intent"] in ("correction", "provide_info")
-            and p["updates"].get("time") == "10:30"
+            upd.get("time") == "10:30"
+            and upd.get("instructor") is None
+            and upd.get("date") is None
+            and upd.get("topic") is None
+            and upd.get("student_name") is None
         )
 
     def _c5_pass(p):
-        # Ambiguous time should return null for time (not 07:00 or 19:00)
-        return (
-            p is not None
-            and p["intent"] == "provide_info"
-            and p["updates"].get("time") is None
-        )
+        # C5: time is null (ambiguous bare hour)
+        return p is not None and p["updates"].get("time") is None
 
     def _c6_pass(p):
+        # C6: date == next Sunday computed from TODAY
         return (
             p is not None
-            and p["intent"] == "provide_info"
-            and p["updates"].get("date") is not None   # any resolved Sunday date
+            and p["updates"].get("date") == _next_sunday
         )
 
     return [
@@ -173,8 +167,7 @@ def _make_cases() -> list[dict]:
             "name": "Arabic — all slots in one message",
             "message": "أبغى أحجز مع د.سارة يوم الأحد القادم الساعة 9 الموضوع مشروع التخرج واسمي ريم الشمري",
             "state": s1,
-            "v1_pass": _c1_pass,
-            "v2_pass": _c1_v2_pass,
+            "pass_fn": _c1_pass,
             "runs": 1,
         },
         {
@@ -182,8 +175,7 @@ def _make_cases() -> list[dict]:
             "name": "English — instructor + date + time + topic",
             "message": "I want to book with Dr. Khalid on Monday at 10:30 to discuss my project",
             "state": s2,
-            "v1_pass": _c2_pass,
-            "v2_pass": _c2_v2_pass,
+            "pass_fn": _c2_pass,
             "runs": 1,
         },
         {
@@ -191,8 +183,7 @@ def _make_cases() -> list[dict]:
             "name": "Short answer after bot asked for topic (3 runs for consistency)",
             "message": "I need help with my final project",
             "state": s3,
-            "v1_pass": _c3_pass,
-            "v2_pass": _c3_pass,   # same criterion — both should pass
+            "pass_fn": _c3_pass,
             "runs": 3,
         },
         {
@@ -200,8 +191,7 @@ def _make_cases() -> list[dict]:
             "name": "Correction — change time to 10:30",
             "message": "Actually change the time to 10:30",
             "state": s4,
-            "v1_pass": _c4_pass,
-            "v2_pass": _c4_pass,
+            "pass_fn": _c4_pass,
             "runs": 1,
         },
         {
@@ -209,8 +199,7 @@ def _make_cases() -> list[dict]:
             "name": "Ambiguous time — bare 7 with no AM/PM",
             "message": "الساعة 7",
             "state": s5,
-            "v1_pass": _c5_pass,
-            "v2_pass": _c5_pass,
+            "pass_fn": _c5_pass,
             "runs": 1,
         },
         {
@@ -218,8 +207,7 @@ def _make_cases() -> list[dict]:
             "name": "Relative day — Arabic next Sunday",
             "message": "يوم الأحد الجاي",
             "state": s6,
-            "v1_pass": _c6_pass,
-            "v2_pass": _c6_pass,
+            "pass_fn": _c6_pass,
             "runs": 1,
         },
     ]
@@ -233,6 +221,7 @@ def run_case(case: dict) -> dict:
     state = case["state"]
     state["_today"] = TODAY
     runs = case.get("runs", 1)
+    pass_fn = case["pass_fn"]   # A23: ONE function used for both v1 and v2
 
     result: dict = {
         "id": case["id"],
@@ -240,55 +229,61 @@ def run_case(case: dict) -> dict:
         "message": msg,
         "runs": runs,
         "v1_raw": [], "v1_parsed": [], "v1_passes": [], "v1_error": "",
+        "v1_models": [],
         "v2_raw": [], "v2_parsed": [], "v2_passes": [], "v2_error": "",
+        "v2_models": [],
     }
 
     for run_i in range(runs):
         if run_i > 0:
-            print(f"    Run {run_i + 1}/{runs} — sleeping 6 s…", flush=True)
+            print(f"    Run {run_i + 1}/{runs} — sleeping 6 s...", flush=True)
             time.sleep(6)
 
         # ── v1 ────────────────────────────────────────────────────────────
-        print(f"  Calling v1 (run {run_i + 1})…", flush=True)
+        print(f"  Calling v1 (run {run_i + 1})...", flush=True)
         v1_prompt = build_system_prompt("v1", TODAY, state)
         try:
             raw1 = call_llm(v1_prompt, msg)
             result["v1_raw"].append(raw1)
             parsed1 = _parse(raw1)
             result["v1_parsed"].append(parsed1)
-            result["v1_passes"].append(case["v1_pass"](parsed1))
+            result["v1_passes"].append(pass_fn(parsed1))
+            result["v1_models"].append(llm_client.last_model_used)
         except LLMError as e:
             result["v1_error"] = str(e)
             result["v1_raw"].append("")
             result["v1_parsed"].append(None)
             result["v1_passes"].append(False)
+            result["v1_models"].append("")
             print(f"    LLMError (v1): {e}", flush=True)
 
         print(f"    v1 raw: {result['v1_raw'][-1][:120]!r}")
         print(f"    v1 pass: {result['v1_passes'][-1]}")
-        print(f"  Sleeping 4 s…", flush=True)
+        print(f"  Sleeping 4 s...", flush=True)
         time.sleep(4)
 
         # ── v2 ────────────────────────────────────────────────────────────
-        print(f"  Calling v2 (run {run_i + 1})…", flush=True)
+        print(f"  Calling v2 (run {run_i + 1})...", flush=True)
         v2_prompt = build_system_prompt("v2", TODAY, state)
         try:
             raw2 = call_llm(v2_prompt, msg)
             result["v2_raw"].append(raw2)
             parsed2 = _parse(raw2)
             result["v2_parsed"].append(parsed2)
-            result["v2_passes"].append(case["v2_pass"](parsed2))
+            result["v2_passes"].append(pass_fn(parsed2))
+            result["v2_models"].append(llm_client.last_model_used)
         except LLMError as e:
             result["v2_error"] = str(e)
             result["v2_raw"].append("")
             result["v2_parsed"].append(None)
             result["v2_passes"].append(False)
+            result["v2_models"].append("")
             print(f"    LLMError (v2): {e}", flush=True)
 
         print(f"    v2 raw: {result['v2_raw'][-1][:120]!r}")
         print(f"    v2 pass: {result['v2_passes'][-1]}")
         if run_i < runs - 1:
-            print(f"  Sleeping 10 s between runs…", flush=True)
+            print(f"  Sleeping 10 s between runs...", flush=True)
             time.sleep(10)
 
     # Aggregate: PASS only if ALL runs pass
@@ -308,13 +303,23 @@ def _fmt_parsed(p: dict | None) -> str:
     return f"intent=`{p['intent']}`, updates=`{json.dumps(updates, ensure_ascii=False)}`"
 
 
-def write_markdown(results: list[dict]) -> None:
+def write_markdown(results: list[dict], run_date: str, v2_prompt_sample: str) -> None:
+    # Collect all models actually used across all calls
+    all_models = sorted({m for r in results for m in r.get("v1_models", []) + r.get("v2_models", []) if m})
+    model_str = ", ".join(all_models) if all_models else "see terminal"
     lines = [
         "# Mawid — Prompt v1 vs v2 Comparison",
         "",
-        f"**Run date:** {TODAY}  ",
-        "**Model:** see terminal output (primary/fallback as available)  ",
-        "**Prompt versions:** v1 = simple baseline; v2 = Role+Task+Format + instructor list + week dates + few-shot + Rule 11",
+        f"**Run date:** {run_date}  ",
+        f"**Model(s) used:** {model_str}  ",
+        "**Prompt versions:** v1 = simple baseline; v2 = Role+Task+Format + instructor list + week dates + few-shot + Rules 3/9/11 (revised)",
+        "",
+        "---",
+        "",
+        "## v2 System Prompt (sample — first case state)",
+        "```",
+        v2_prompt_sample,
+        "```",
         "",
         "---",
         "",
@@ -347,6 +352,8 @@ def write_markdown(results: list[dict]) -> None:
         ]
         for run_i in range(r["runs"]):
             run_label = f"Run {run_i + 1}" if r["runs"] > 1 else "Result"
+            v1_model = (r.get("v1_models") or [""])[run_i] if run_i < len(r.get("v1_models", [])) else ""
+            v2_model = (r.get("v2_models") or [""])[run_i] if run_i < len(r.get("v2_models", [])) else ""
             if r.get("v1_error") and not r["v1_raw"][run_i]:
                 lines += [
                     f"### v1 {run_label}",
@@ -357,6 +364,7 @@ def write_markdown(results: list[dict]) -> None:
                 v1_fence = r["v1_raw"][run_i] if r["v1_raw"][run_i] else "*(no output)*"
                 lines += [
                     f"### v1 {run_label}",
+                    f"**Model:** {v1_model or 'unknown'}  ",
                     "**Raw output:**",
                     "```",
                     v1_fence,
@@ -376,6 +384,7 @@ def write_markdown(results: list[dict]) -> None:
                 v2_fence = r["v2_raw"][run_i] if r["v2_raw"][run_i] else "*(no output)*"
                 lines += [
                     f"### v2 {run_label}",
+                    f"**Model:** {v2_model or 'unknown'}  ",
                     "**Raw output:**",
                     "```",
                     v2_fence,
@@ -395,20 +404,29 @@ def write_markdown(results: list[dict]) -> None:
 
 if __name__ == "__main__":
     print("=== Prompt Comparison: v1 vs v2 ===")
-    print(f"Today: {TODAY}  |  Output: {OUT_PATH}\n")
+    print(f"Today (fixed): {TODAY}  |  Run date: {RUN_DATE}  |  Output: {OUT_PATH}\n")
 
     cases = _make_cases()
-    results = []
 
+    # A23: print the full v2 prompt used (first case state)
+    _sample_state = cases[0]["state"]
+    _sample_state["_today"] = TODAY
+    v2_prompt_sample = build_system_prompt("v2", TODAY, _sample_state)
+    print("=" * 60)
+    print("v2 system prompt (C1 state):")
+    print(v2_prompt_sample)
+    print("=" * 60 + "\n")
+
+    results = []
     for i, case in enumerate(cases):
-        print(f"\n── {case['id']}: {case['name']} ──")
+        print(f"\n-- {case['id']}: {case['name']} --")
         result = run_case(case)
         results.append(result)
         if i < len(cases) - 1:
-            print("  Sleeping 10 s between cases…", flush=True)
+            print("  Sleeping 10 s between cases...", flush=True)
             time.sleep(10)
 
-    write_markdown(results)
+    write_markdown(results, RUN_DATE, v2_prompt_sample)
 
     v1_pass = sum(1 for r in results if r["v1_pass"])
     v2_pass = sum(1 for r in results if r["v2_pass"])

@@ -16,7 +16,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 # 1) Python version (google-genai and streamlit need Python 3.11+)
 print("1) Python:", sys.version.split()[0], "->", sys.executable)
 if sys.version_info < (3, 11):
-    print("   PROBLEM: Python 3.11 or newer is required. Install Python 3.12 and recreate the venv.")
+    print("   PROBLEM: Python 3.11+ is required. Install Python 3.11 or newer and recreate the venv.")
     sys.exit(1)
 if sys.prefix == sys.base_prefix:
     print("   WARNING: the venv is NOT active. Activate it first (see the setup steps).")
@@ -25,17 +25,17 @@ if sys.prefix == sys.base_prefix:
 try:
     from dotenv import load_dotenv
     from google import genai
-    from google.genai import errors
+    import streamlit  # noqa: F401
 except ImportError as e:
-    print("2) Missing package:", e.name)
+    print("2) Missing package:", getattr(e, "name", str(e)))
     print("   FIX: activate the venv, then run:  python -m pip install -r requirements.txt")
     sys.exit(1)
-print("2) Packages OK: google-genai, python-dotenv")
+print("2) Packages OK: google-genai, python-dotenv, streamlit")
 
-# 3) API key from .env (never printed)
-load_dotenv()  # reads the .env file in the current folder
+# 3) API key and model from .env (key value never printed)
+load_dotenv()
 api_key = os.environ.get("GOOGLE_API_KEY", "").strip()
-model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
+model = os.environ.get("GEMINI_MODEL", "").strip()
 
 if not api_key or api_key == "your_api_key_here":
     print("3) No real GOOGLE_API_KEY found.")
@@ -43,38 +43,21 @@ if not api_key or api_key == "your_api_key_here":
     sys.exit(1)
 print(f"3) GOOGLE_API_KEY found ({len(api_key)} characters, value not printed)")
 
-# 4) One tiny live call
-print(f"4) Calling model '{model}' ...")
-client = genai.Client(api_key=api_key)
-try:
-    response = client.models.generate_content(model=model, contents="Reply with exactly: OK")
-    print("   LIVE CALL OK - the model replied:", (response.text or "").strip()[:40])
-    print("\nAll checks passed. Environment is ready for Mawidak.")
-except errors.APIError as e:
-    text = str(e)
-    print(f"   Live call FAILED with HTTP {e.code}")
-    if e.code == 400 and ("API_KEY_INVALID" in text or "API key not valid" in text):
-        print("   -> The API key is invalid. Create a new key in AI Studio and update .env.")
-    elif e.code in (401, 403):
-        print("   -> The key is not allowed to use this API/model. Check the key and its project in AI Studio.")
-    elif e.code == 404:
-        print(f"   -> Model '{model}' is not available to this key.")
-        print("      Models this key CAN use for generateContent:")
-        try:
-            for m in client.models.list():
-                if "generateContent" in (m.supported_actions or []):
-                    print("        ", m.name.replace("models/", ""))
-        except Exception:
-            print("        (could not list models)")
-        print("      Send this list to the team before changing GEMINI_MODEL in .env.")
-    elif e.code == 429:
-        print("   -> Free-tier quota/rate limit reached. Wait about 1 minute and run again.")
-    elif e.code >= 500:
-        print("   -> Google server error or overload. Try again in a few minutes.")
-    else:
-        print("   -> Details:", text[:200])
+if not model:
+    print("3) GEMINI_MODEL is not set in .env.")
+    print("   FIX: add GEMINI_MODEL=gemini-3.8-flash to your .env file.")
     sys.exit(1)
-except Exception as e:  # network problems: no internet, DNS, proxy, timeout
-    print("   Live call FAILED:", type(e).__name__)
-    print("   -> Probably a network problem (no internet, VPN/proxy, firewall). Details:", str(e)[:200])
+print(f"3) GEMINI_MODEL = {model}")
+
+# 4) One tiny live call via llm_client (uses primary -> fallback with timeouts)
+print(f"4) Calling model '{model}' via llm_client ...")
+try:
+    import src.llm_client as llm_client
+    reply = llm_client.call_llm("Reply with exactly: OK", "OK check")
+    used = llm_client.last_model_used or model
+    print(f"   LIVE CALL OK - model answered: {used!r}")
+    print(f"   Reply: {reply.strip()[:40]!r}")
+    print("\nAll checks passed. Environment is ready for Mawidak.")
+except Exception as e:
+    print(f"   Live call FAILED: {type(e).__name__}: {e}")
     sys.exit(1)

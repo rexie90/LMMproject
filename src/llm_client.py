@@ -41,6 +41,7 @@ _PRIMARY_BLOCK_S  = 600.0   # block primary for 10 min on 429
 
 # module-level rate-limit state (survives across calls within one process)
 _primary_blocked_until: float = 0.0
+last_model_used: str = ""   # A21: set after each successful call
 
 
 class LLMError(Exception):
@@ -110,7 +111,7 @@ def call_llm(
     3. Try GEMINI_FALLBACK_MODEL once (same deadline check).
     4. Raise LLMRateLimitError if every failure was 429; else raise LLMError.
     """
-    global _primary_blocked_until
+    global _primary_blocked_until, last_model_used
 
     primary = os.environ.get("GEMINI_MODEL", "").strip()
 
@@ -145,7 +146,9 @@ def call_llm(
             client = _get_client(req_timeout)
 
             try:
-                return _call_once(client, primary, system_prompt, user_message)
+                result = _call_once(client, primary, system_prompt, user_message)
+                last_model_used = primary
+                return result
 
             except errors.APIError as e:
                 # A3: key errors are fatal immediately
@@ -225,7 +228,9 @@ def call_llm(
         )
         client = _get_client(req_timeout)
         try:
-            return _call_once(client, fb_model, system_prompt, user_message)
+            result = _call_once(client, fb_model, system_prompt, user_message)
+            last_model_used = fb_model
+            return result
 
         except errors.APIError as e:
             # A3: key errors are fatal
