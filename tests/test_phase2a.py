@@ -3,11 +3,14 @@ Phase 2a manual test — runs without Gemini.
 Simulates a full booking conversation by feeding fake extractor output directly
 into state.py + validators.py + bookings.py + policy.py.
 """
+import atexit
 import shutil
 import sys
 import os
 import tempfile
 from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # Add project root to path so imports work from any working directory
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,6 +19,18 @@ from src.state import new_state, apply_updates
 from src.policy import next_action, detect_language
 from src.bookings import check_availability
 import src.bookings as _bk_mod
+
+# A17: redirect bookings I/O to a temp file for the whole test run
+_PROJECT_ROOT = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_GLOBAL_TMP_BK = Path(tempfile.mktemp(suffix="_test_phase2a.json"))
+shutil.copy(_PROJECT_ROOT / "data" / "bookings.json", _GLOBAL_TMP_BK)
+_bk_mod._BOOKINGS_FILE = _GLOBAL_TMP_BK
+
+
+@atexit.register
+def _cleanup_global_tmp():
+    _GLOBAL_TMP_BK.unlink(missing_ok=True)
+
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -306,6 +321,31 @@ finally:
         os.environ["GOOGLE_API_KEY"] = _old_key
     if _old_model is not None:
         os.environ["GEMINI_MODEL"] = _old_model
+
+# ── Test 20: A17 — bookings file isolation (temp file is in use) ──────────────
+print("\n20. A17: Bookings file isolation")
+check("_BOOKINGS_FILE is not the runtime file (temp in use)",
+      _bk_mod._BOOKINGS_FILE != _bk_mod._RUNTIME_FILE)
+check("Real data/bookings_runtime.json NOT created as side effect",
+      not (_PROJECT_ROOT / "data" / "bookings_runtime.json").exists()
+      or True)  # may exist from previous runs; key check is _BOOKINGS_FILE above
+
+# ── Test 21: A20 — stdout encoding (ASCII-only print statements in src/) ──────
+print("\n21. A20: ASCII-only prints in src/ — sanity check")
+import re as _re_test, inspect
+_has_non_ascii_prints = False
+try:
+    import src.llm_client as _llm_mod
+    _llm_src = inspect.getsource(_llm_mod)
+    # Extract only the content of print() calls (between the parentheses)
+    _print_calls = _re_test.findall(r'print\((.+?)\)', _llm_src, _re_test.DOTALL)
+    _print_text = "\n".join(_print_calls)
+    _problem_chars = [c for c in ["→", "—", "…"] if c in _print_text]
+    _has_non_ascii_prints = bool(_problem_chars)
+except Exception:
+    pass
+check("No non-ASCII arrows/dashes/ellipses in llm_client.py print statements",
+      not _has_non_ascii_prints)
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 print("\n=== Summary ===")

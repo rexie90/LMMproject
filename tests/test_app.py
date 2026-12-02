@@ -5,13 +5,32 @@ Verifies the app starts without exceptions and renders the bilingual greeting.
 Run from the project root:
     python tests/test_app.py
 """
+import atexit
+import shutil
 import sys
+import tempfile
 from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 load_dotenv(dotenv_path=".env")
+
+import src.bookings as _bk_mod
+
+# A17: redirect bookings I/O to a temp file for the whole test run
+_TMP_BK_APP = Path(tempfile.mktemp(suffix="_test_app.json"))
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+shutil.copy(_PROJECT_ROOT / "data" / "bookings.json", _TMP_BK_APP)
+_bk_mod._BOOKINGS_FILE = _TMP_BK_APP
+
+
+@atexit.register
+def _cleanup_app_tmp():
+    _TMP_BK_APP.unlink(missing_ok=True)
+
 
 from streamlit.testing.v1 import AppTest
 

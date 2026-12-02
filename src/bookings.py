@@ -17,7 +17,8 @@ def _ensure_runtime() -> None:
 
 
 def _load_bookings() -> list[dict]:
-    _ensure_runtime()
+    if _BOOKINGS_FILE == _RUNTIME_FILE:
+        _ensure_runtime()
     with open(_BOOKINGS_FILE, encoding="utf-8") as f:
         return json.load(f)
 

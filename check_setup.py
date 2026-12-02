@@ -11,6 +11,8 @@ Run from the project root, with the venv activated:
 import os
 import sys
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 # 1) Python version (google-genai and streamlit need Python 3.11+)
 print("1) Python:", sys.version.split()[0], "->", sys.executable)
 if sys.version_info < (3, 11):

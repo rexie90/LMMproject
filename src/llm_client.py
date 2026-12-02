@@ -120,7 +120,7 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
             if rem < _MIN_REMAINING_S:
                 print(
                     f"[Mawid LLM] Deadline reached before attempt {attempt + 1} "
-                    f"on '{primary}' — stopping."
+                    f"on '{primary}' - stopping."
                 )
                 break
 
@@ -136,7 +136,7 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
                         "API key is not authorized. Check your GOOGLE_API_KEY in .env."
                     )
                 if e.code == 404:
-                    print(f"[Mawid LLM] Primary '{primary}' → 404; switching to fallback.")
+                    print(f"[Mawid LLM] Primary '{primary}' -> 404; switching to fallback.")
                     break
                 if e.code == 429:
                     _primary_blocked_until = time.monotonic() + _PRIMARY_BLOCK_S
@@ -151,18 +151,18 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
                         "Please try again."
                     )
                 will_retry = attempt < 2
-                suffix = f"retrying in {2 ** attempt} s…" if will_retry else "trying fallback…"
+                suffix = f"retrying in {2 ** attempt} s..." if will_retry else "trying fallback..."
                 print(
                     f"[Mawid LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
-                    f"server overloaded (503) — {suffix}"
+                    f"server overloaded (503) - {suffix}"
                 )
 
             except _TRANSPORT_ERRORS as e:
                 will_retry = attempt < 2
-                suffix = f"retrying…" if will_retry else "trying fallback…"
+                suffix = "retrying..." if will_retry else "trying fallback..."
                 print(
                     f"[Mawid LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
-                    f"{type(e).__name__} — {suffix}"
+                    f"{type(e).__name__} - {suffix}"
                 )
 
             if attempt < 2:
@@ -187,7 +187,7 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
         req_timeout = max(1, int(min(timeout_s, rem)))
         print(
             f"[Mawid LLM] Trying fallback '{fb_model}' "
-            f"(timeout {req_timeout} s, {rem:.0f} s left on deadline)…"
+            f"(timeout {req_timeout} s, {rem:.0f} s left on deadline)..."
         )
         client = _get_client(req_timeout)
         try:
@@ -199,7 +199,7 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
                     "API key is not authorized. Check your GOOGLE_API_KEY in .env."
                 )
             if e.code == 404:
-                print(f"[Mawid LLM] Fallback '{fb_model}' → 404; trying next fallback.")
+                print(f"[Mawid LLM] Fallback '{fb_model}' -> 404; trying next fallback.")
                 continue
             print(
                 f"[Mawid LLM] Fallback '{fb_model}' failed: HTTP {e.code}; "
