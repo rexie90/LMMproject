@@ -7,6 +7,7 @@ from src.messages import ask_what_to_change
 
 _REQUIRED_SLOTS = ["instructor", "date", "time", "topic", "student_name"]
 _COURSE_CODE_RE = re.compile(r'^[A-Za-z]{2,4}\d{3,4}$')
+_SHORT_WORDS = {"yes", "no", "ok", "okay", "y", "n"}
 
 
 def detect_language(text: str) -> str:
@@ -17,11 +18,14 @@ def detect_language(text: str) -> str:
 def turn_language(text: str, state: dict) -> str:
     """
     Determine the language for this turn (A8).
+    - Short yes/no/ok words -> keep current language (F-13).
     - No letters at all -> keep current language.
     - Asking for topic or student_name -> keep current (user is answering in same lang).
     - Text is only a course-code pattern -> keep current.
     - Otherwise detect from Arabic Unicode presence.
     """
+    if text.strip().lower() in _SHORT_WORDS:
+        return state.get("language", "EN")
     if not re.search(r'[A-Za-z؀-ۿ]', text):
         return state.get("language", "EN")
     asking = state.get("asking_for")

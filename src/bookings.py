@@ -18,6 +18,8 @@ _REQUIRED_RECORD_KEYS = frozenset(
 
 _SAVE_LOCK = threading.Lock()
 
+_sample_merged_for: str = ""  # str(Path) of file already merged; merge runs once per path
+
 
 class BookingError(Exception):
     """Raised when the bookings file cannot be read or written (OS/permission errors)."""
@@ -33,33 +35,29 @@ def _ensure_runtime() -> None:
         shutil.copy(_SAMPLE_FILE, _RUNTIME_FILE)
 
 
-def _load_bookings() -> list[dict]:
-    if _BOOKINGS_FILE == _RUNTIME_FILE:
-        _ensure_runtime()
-    try:
-        with open(_BOOKINGS_FILE, encoding="utf-8-sig") as f:
-            data = json.load(f)
-    except json.JSONDecodeError as exc:
-        raise BookingDataError(f"bookings file is not valid JSON: {exc}") from exc
-    except OSError as exc:
-        raise BookingError(f"cannot read bookings file: {exc}") from exc
+def _ensure_sample_merged() -> None:
+    """N-RT: merge missing sample records into the runtime file once per process per file path."""
+    global _sample_merged_for
+    file_key = str(_BOOKINGS_FILE)
+    if _sample_merged_for == file_key:
+        return
+    _sample_merged_for = file_key  # mark done before writing to avoid retry loops
 
-    if not isinstance(data, list):
-        raise BookingDataError("bookings file must contain a JSON array.")
-
-    for rec in data:
-        if not isinstance(rec, dict) or not _REQUIRED_RECORD_KEYS.issubset(rec):
-            raise BookingDataError(f"bookings record is missing required keys: {rec}")
-
-    # N-RT: merge any record from the committed sample that is absent from
-    # the runtime file and whose (instructor, date, time) is not already taken.
     try:
         with open(_SAMPLE_FILE, encoding="utf-8-sig") as f:
             sample = json.load(f)
         if not isinstance(sample, list):
-            sample = []
+            return
     except (json.JSONDecodeError, OSError):
-        sample = []
+        return
+
+    try:
+        with open(_BOOKINGS_FILE, encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if not isinstance(data, list):
+            return
+    except (json.JSONDecodeError, OSError):
+        return
 
     existing_ids   = {b.get("booking_id") for b in data}
     existing_slots = {
@@ -76,7 +74,30 @@ def _load_bookings() -> list[dict]:
             added = True
 
     if added:
-        _write_atomic(data)
+        try:
+            _write_atomic(data)
+        except BookingError:
+            pass  # write failed; merge will not persist but we do not retry
+
+
+def _load_bookings() -> list[dict]:
+    if _BOOKINGS_FILE == _RUNTIME_FILE:
+        _ensure_runtime()
+    _ensure_sample_merged()
+    try:
+        with open(_BOOKINGS_FILE, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise BookingDataError(f"bookings file is not valid JSON: {exc}") from exc
+    except OSError as exc:
+        raise BookingError(f"cannot read bookings file: {exc}") from exc
+
+    if not isinstance(data, list):
+        raise BookingDataError("bookings file must contain a JSON array.")
+
+    for rec in data:
+        if not isinstance(rec, dict) or not _REQUIRED_RECORD_KEYS.issubset(rec):
+            raise BookingDataError(f"bookings record is missing required keys: {rec}")
 
     return data
 

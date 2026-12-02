@@ -327,6 +327,7 @@ finally:
 print("\n20. N-RT: Stale runtime bookings file merges missing sample records")
 _nrt_tmp = Path(tempfile.mktemp(suffix="_nrt_test.json"))
 _orig_bk = _bk_mod._BOOKINGS_FILE
+_orig_merged_for = _bk_mod._sample_merged_for
 # Write a runtime file that is MISSING MWD-20261227-0001
 import json as _json_nrt
 _nrt_tmp.write_text(_json_nrt.dumps([{
@@ -336,6 +337,7 @@ _nrt_tmp.write_text(_json_nrt.dumps([{
     "topic": "Assignment feedback", "student_name": "Nora Ahmed"
 }]), encoding="utf-8")
 _bk_mod._BOOKINGS_FILE = _nrt_tmp
+_bk_mod._sample_merged_for = ""  # F-10: reset so merge runs for the new file path
 try:
     result_nrt = check_availability("Dr. Sara (sample)", "2026-12-27", "10:00")
     check("N-RT: 2026-12-27 10:00 unavailable after merge",
@@ -345,8 +347,20 @@ try:
     _ids = {b.get("booking_id") for b in _merged}
     check("N-RT: MWD-20261227-0001 written to stale file after load",
           "MWD-20261227-0001" in _ids)
+
+    # F-10: once merged, a deleted sample record is NOT re-added on later reads
+    # Simulate: remove MWD-20261227-0001 from the file (user deleted it)
+    _remaining = [b for b in _merged if b.get("booking_id") != "MWD-20261227-0001"]
+    _nrt_tmp.write_text(_json_nrt.dumps(_remaining), encoding="utf-8")
+    # Second load — _sample_merged_for is already set → merge will NOT re-run
+    from src.bookings import _load_bookings as _lb
+    _second_load = _lb()
+    _ids_second = {b.get("booking_id") for b in _second_load}
+    check("F-10: deleted sample record is NOT re-added on subsequent reads",
+          "MWD-20261227-0001" not in _ids_second)
 finally:
     _bk_mod._BOOKINGS_FILE = _orig_bk
+    _bk_mod._sample_merged_for = _orig_merged_for
     _nrt_tmp.unlink(missing_ok=True)
 
 # ── Test 21: N10 — confirm + change in same message must not save ─────────────
@@ -821,6 +835,40 @@ check("F-01: blocked primary log shows 'rate-limited' skip message",
       "rate-limited" in _out47)
 check("F-01: no 'Attempt 1/3' in log (primary not attempted when blocked)",
       "Attempt 1/3" not in _out47)
+
+# ── Test 48: turn_language — F-13 short words + F-02 coverage ────────────────
+print("\n48. turn_language: short words (F-13), digits, course code, slot context, normal")
+from src.policy import turn_language as _tl
+
+_s_ar48 = new_state(); _s_ar48["language"] = "AR"
+_s_en48 = new_state(); _s_en48["language"] = "EN"
+
+# F-13: short words keep current language
+check("F-13: AR state + 'ok' -> AR",   _tl("ok",  _s_ar48) == "AR")
+check("F-13: AR state + 'yes' -> AR",  _tl("yes", _s_ar48) == "AR")
+check("F-13: AR state + 'YES' (case-insensitive) -> AR", _tl("YES", _s_ar48) == "AR")
+check("F-13: AR state + 'n' -> AR",    _tl("n",   _s_ar48) == "AR")
+check("F-13: EN state + 'ok' -> EN",   _tl("ok",  _s_en48) == "EN")
+
+# digits only -> keep current
+check("F-02: digits only '1030' -> AR", _tl("1030", _s_ar48) == "AR")
+
+# course code -> keep current
+check("F-02: course code 'CS101' -> AR (keep current)", _tl("CS101", _s_ar48) == "AR")
+
+# answering topic/name slot -> keep current even with Arabic text
+_s_asking48 = new_state(); _s_asking48["language"] = "EN"; _s_asking48["asking_for"] = "topic"
+check("F-02: asking_for=topic + Arabic text -> EN (keep current)",
+      _tl("مشروع التخرج", _s_asking48) == "EN")
+_s_asking_name48 = new_state(); _s_asking_name48["language"] = "EN"
+_s_asking_name48["asking_for"] = "student_name"
+check("F-02: asking_for=student_name + Arabic text -> EN (keep current)",
+      _tl("ريم الشمري", _s_asking_name48) == "EN")
+
+# normal Arabic message -> AR, normal English -> EN
+check("F-02: normal Arabic message -> AR", _tl("أبغى موعد مع الدكتورة", _s_en48) == "AR")
+check("F-02: normal English message -> EN", _tl("I want to book", _s_ar48) == "EN")
+
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 print("\n=== Summary ===")
