@@ -22,9 +22,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from src.bookings import BookingError
 from src.extractor import ExtractionError, extract
-from src.llm_client import LLMError
-from src.messages import ask_what_to_change, greeting_bilingual, key_error, llm_error
+from src.llm_client import LLMError, LLMKeyError, LLMRateLimitError
+from src.messages import (
+    ask_what_to_change,
+    greeting_bilingual,
+    key_error,
+    llm_error,
+    rate_limited,
+    storage_error,
+)
 from src.policy import detect_language, next_action, turn_language
 from src.state import apply_updates, new_state
 from src.theme import (
@@ -618,10 +626,21 @@ else:
                                 f" -> {_cv}"
                             )
 
+                    except LLMKeyError as e:
+                        reply = key_error(lang)
+                        print(f"[Mawid] LLMKeyError: {e}")
+
+                    except LLMRateLimitError as e:
+                        reply = rate_limited(lang)
+                        print(f"[Mawid] LLMRateLimitError: {e}")
+
                     except LLMError as e:
-                        _msg = str(e)
-                        reply = key_error(lang) if ("API key" in _msg or "not set" in _msg) else llm_error(lang)
-                        print(f"[Mawid] LLMError: {_msg}")
+                        reply = llm_error(lang)
+                        print(f"[Mawid] LLMError: {e}")
+
+                    except BookingError as e:
+                        reply = storage_error(lang)
+                        print(f"[Mawid] BookingError: {e}")
 
                     except ExtractionError as e:
                         reply = llm_error(lang)

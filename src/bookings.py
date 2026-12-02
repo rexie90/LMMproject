@@ -1,13 +1,23 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import tempfile
 from pathlib import Path
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
 _SAMPLE_FILE  = _DATA_DIR / "bookings.json"          # committed; never written by the app
 _RUNTIME_FILE = _DATA_DIR / "bookings_runtime.json"  # created on first run; gitignored
 _BOOKINGS_FILE = _RUNTIME_FILE                       # patched by test runner to a temp path
+
+_REQUIRED_RECORD_KEYS = frozenset(
+    {"booking_id", "instructor", "date", "time", "topic", "student_name"}
+)
+
+
+class BookingError(Exception):
+    """Raised when the bookings file cannot be read or written."""
 
 
 def _ensure_runtime() -> None:
@@ -19,15 +29,25 @@ def _ensure_runtime() -> None:
 def _load_bookings() -> list[dict]:
     if _BOOKINGS_FILE == _RUNTIME_FILE:
         _ensure_runtime()
-    with open(_BOOKINGS_FILE, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(_BOOKINGS_FILE, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise BookingError(f"bookings file is not valid JSON: {exc}") from exc
+    except OSError as exc:
+        raise BookingError(f"cannot read bookings file: {exc}") from exc
+
     if not isinstance(data, list):
-        return data
+        raise BookingError("bookings file must contain a JSON array.")
+
+    for rec in data:
+        if not isinstance(rec, dict) or not _REQUIRED_RECORD_KEYS.issubset(rec):
+            raise BookingError(f"bookings record is missing required keys: {rec}")
 
     # N-RT: merge any record from the committed sample that is absent from
     # the runtime file and whose (instructor, date, time) is not already taken.
     try:
-        with open(_SAMPLE_FILE, encoding="utf-8") as f:
+        with open(_SAMPLE_FILE, encoding="utf-8-sig") as f:
             sample = json.load(f)
         if not isinstance(sample, list):
             sample = []
@@ -49,10 +69,28 @@ def _load_bookings() -> list[dict]:
             added = True
 
     if added:
-        with open(_BOOKINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        _write_atomic(data)
 
     return data
+
+
+def _write_atomic(data: list[dict]) -> None:
+    """Write data to _BOOKINGS_FILE atomically via a temp file in the same directory."""
+    target = Path(_BOOKINGS_FILE)
+    try:
+        fd, tmp_path = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+    except OSError as exc:
+        raise BookingError(f"cannot write bookings file: {exc}") from exc
 
 
 def _load_instructors() -> list[dict]:
@@ -163,7 +201,6 @@ def save_booking(state: dict) -> str:
         record["course_code"] = state["course_code"]
 
     bookings.append(record)
-    with open(_BOOKINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(bookings, f, indent=2, ensure_ascii=False)
+    _write_atomic(bookings)
 
     return booking_id

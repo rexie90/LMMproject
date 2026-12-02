@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from src.llm_client import LLMError, call_llm
 from src.prompts import build_system_prompt
@@ -37,7 +38,10 @@ def extract(
     """
     system_prompt = build_system_prompt(prompt_version, today, state)
 
-    raw = call_llm(system_prompt, message)
+    # O11: one time budget for both attempts
+    _deadline = time.monotonic() + 90.0
+
+    raw = call_llm(system_prompt, message, deadline=_deadline)
     parsed = _parse_response(raw)
 
     if parsed is None:
@@ -46,7 +50,7 @@ def extract(
             "IMPORTANT: Respond with ONLY valid JSON exactly as specified — "
             "no markdown, no explanation.\n\n" + message
         )
-        raw2 = call_llm(system_prompt, nudge)
+        raw2 = call_llm(system_prompt, nudge, deadline=_deadline)
         parsed = _parse_response(raw2)
 
     if parsed is None:

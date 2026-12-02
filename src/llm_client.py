@@ -47,12 +47,20 @@ class LLMError(Exception):
     """Raised when all Gemini calls fail. The message is safe to show to the user."""
 
 
+class LLMKeyError(LLMError):
+    """Raised when the API key is missing, invalid, or unauthorised (400/401/403)."""
+
+
+class LLMRateLimitError(LLMError):
+    """Raised when every model returned 429 (free-tier limit reached)."""
+
+
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 def _get_client(timeout_s: int) -> genai.Client:
     api_key = os.environ.get("GOOGLE_API_KEY", "").strip()
     if not api_key or api_key == "your_api_key_here":
-        raise LLMError("API key is missing. Add GOOGLE_API_KEY to your .env file.")
+        raise LLMKeyError("API key is missing. Add GOOGLE_API_KEY to your .env file.")
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(timeout=timeout_s * 1000),
@@ -84,27 +92,36 @@ def _remaining(deadline: float) -> float:
 
 # ── public API ────────────────────────────────────────────────────────────────
 
-def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
+def call_llm(
+    system_prompt: str,
+    user_message: str,
+    timeout_s: int = 30,
+    deadline: float | None = None,
+) -> str:
     """
     Send a prompt to Gemini with retry and fallback.
 
     Strategy
     --------
-    1. If primary is not rate-limited, try it up to 3 times on 503/transport.
+    1. If primary is not rate-limited, try it up to 3 times on 5xx/transport.
        On 429: skip to fallback immediately and block primary for 10 min.
        On 404: skip to fallback immediately.
-    2. Per-request timeout = min(timeout_s, time left before 90 s deadline).
+    2. Per-request timeout = min(timeout_s, time left before deadline).
     3. Try GEMINI_FALLBACK_MODEL once (same deadline check).
-    4. Raise LLMError with a user-facing message if everything fails.
+    4. Raise LLMRateLimitError if every failure was 429; else raise LLMError.
     """
     global _primary_blocked_until
 
     primary = os.environ.get("GEMINI_MODEL", "").strip()
 
     if not primary:
-        raise LLMError("GEMINI_MODEL is not set in your .env file.")
+        raise LLMKeyError("GEMINI_MODEL is not set in your .env file.")
 
-    deadline = time.monotonic() + _TOTAL_DEADLINE_S
+    if deadline is None:
+        deadline = time.monotonic() + _TOTAL_DEADLINE_S
+
+    # O7: track whether every failure so far was a 429
+    _saw_non_rate_limit = False
 
     # ── primary model ────────────────────────────────────────────────────────
     now = time.monotonic()
@@ -131,11 +148,23 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
                 return _call_once(client, primary, system_prompt, user_message)
 
             except errors.APIError as e:
+                # A3: key errors are fatal immediately
                 if e.code in (401, 403):
-                    raise LLMError(
+                    raise LLMKeyError(
                         "API key is not authorized. Check your GOOGLE_API_KEY in .env."
                     )
+                if e.code == 400:
+                    msg_low = str(e).lower()
+                    if "api key not valid" in msg_low or "api_key_invalid" in msg_low:
+                        raise LLMKeyError(
+                            "API key is invalid. Check your GOOGLE_API_KEY in .env."
+                        )
+                    _saw_non_rate_limit = True
+                    raise LLMError(
+                        f"The AI model returned an error (HTTP 400). Please try again."
+                    )
                 if e.code == 404:
+                    _saw_non_rate_limit = True
                     print(f"[Mawid LLM] Primary '{primary}' -> 404; switching to fallback.")
                     break
                 if e.code == 429:
@@ -145,19 +174,24 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
                         f"skipping to fallback for 10 min."
                     )
                     break   # no retry; go straight to fallback
-                if e.code != 503:
+                # A4: treat every 5xx like 503: retry with backoff, then fallback
+                if 500 <= e.code <= 599:
+                    will_retry = attempt < 2
+                    suffix = f"retrying in {2 ** attempt} s..." if will_retry else "trying fallback..."
+                    print(
+                        f"[Mawid LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
+                        f"server error ({e.code}) - {suffix}"
+                    )
+                    _saw_non_rate_limit = True
+                else:
+                    _saw_non_rate_limit = True
                     raise LLMError(
                         f"The AI model returned an unexpected error (HTTP {e.code}). "
                         "Please try again."
                     )
-                will_retry = attempt < 2
-                suffix = f"retrying in {2 ** attempt} s..." if will_retry else "trying fallback..."
-                print(
-                    f"[Mawid LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
-                    f"server overloaded (503) - {suffix}"
-                )
 
             except _TRANSPORT_ERRORS as e:
+                _saw_non_rate_limit = True
                 will_retry = attempt < 2
                 suffix = "retrying..." if will_retry else "trying fallback..."
                 print(
@@ -194,10 +228,25 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
             return _call_once(client, fb_model, system_prompt, user_message)
 
         except errors.APIError as e:
+            # A3: key errors are fatal
             if e.code in (401, 403):
-                raise LLMError(
+                raise LLMKeyError(
                     "API key is not authorized. Check your GOOGLE_API_KEY in .env."
                 )
+            if e.code == 400:
+                msg_low = str(e).lower()
+                if "api key not valid" in msg_low or "api_key_invalid" in msg_low:
+                    raise LLMKeyError(
+                        "API key is invalid. Check your GOOGLE_API_KEY in .env."
+                    )
+            if e.code == 429:
+                print(
+                    f"[Mawid LLM] Fallback '{fb_model}' rate-limited (429); "
+                    "trying next fallback."
+                )
+                # leave _saw_non_rate_limit unchanged (still False → rate limit)
+                continue
+            _saw_non_rate_limit = True
             if e.code == 404:
                 print(f"[Mawid LLM] Fallback '{fb_model}' -> 404; trying next fallback.")
                 continue
@@ -207,11 +256,17 @@ def call_llm(system_prompt: str, user_message: str, timeout_s: int = 30) -> str:
             )
 
         except _TRANSPORT_ERRORS as e:
+            _saw_non_rate_limit = True
             print(
                 f"[Mawid LLM] Fallback '{fb_model}' failed: {type(e).__name__}; "
                 "trying next fallback."
             )
 
+    # O7: if every failure was a 429, tell the user the rate limit was hit
+    if not _saw_non_rate_limit:
+        raise LLMRateLimitError(
+            "Free usage limit reached. Please wait about a minute and try again."
+        )
     raise LLMError(
         "Could not reach the AI model after multiple attempts. "
         "Please wait a moment and try again."

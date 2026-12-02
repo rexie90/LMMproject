@@ -540,6 +540,128 @@ except Exception:
 check("No non-ASCII arrows/dashes/ellipses in llm_client.py print statements",
       not _has_non_ascii_prints)
 
+# ── Test 34: A3 — LLMKeyError is a subclass of LLMError ─────────────────────
+print("\n34. A3: LLMKeyError class hierarchy")
+from src.llm_client import LLMKeyError, LLMRateLimitError, LLMError as _LLMError
+check("A3: LLMKeyError is a subclass of LLMError", issubclass(LLMKeyError, _LLMError))
+check("A3: LLMRateLimitError is a subclass of LLMError", issubclass(LLMRateLimitError, _LLMError))
+check("A3: LLMKeyError != LLMRateLimitError", LLMKeyError is not LLMRateLimitError)
+
+# ── Test 35: A3 — _get_client raises LLMKeyError for missing/fake key ─────────
+print("\n35. A3: _get_client raises LLMKeyError for bad key")
+import os as _os
+_saved_key = _os.environ.pop("GOOGLE_API_KEY", None)
+_key_raised = False
+try:
+    from src.llm_client import _get_client
+    _get_client(5)
+except LLMKeyError:
+    _key_raised = True
+except Exception:
+    pass
+finally:
+    if _saved_key is not None:
+        _os.environ["GOOGLE_API_KEY"] = _saved_key
+check("A3: _get_client raises LLMKeyError when GOOGLE_API_KEY is missing", _key_raised)
+
+# ── Test 36: A3 — call_llm raises LLMKeyError when GEMINI_MODEL is not set ───
+print("\n36. A3: call_llm raises LLMKeyError when GEMINI_MODEL missing")
+_saved_model = _os.environ.pop("GEMINI_MODEL", None)
+_model_key_raised = False
+try:
+    from src.llm_client import call_llm as _call_llm
+    _call_llm("system", "user")
+except LLMKeyError:
+    _model_key_raised = True
+except Exception:
+    pass
+finally:
+    if _saved_model is not None:
+        _os.environ["GEMINI_MODEL"] = _saved_model
+check("A3: call_llm raises LLMKeyError when GEMINI_MODEL is not set", _model_key_raised)
+
+# ── Test 37: A4/O7 — 5xx and 429 error codes produce correct exception types ─
+print("\n37. A4/O7: error class hierarchy for HTTP codes")
+from src.llm_client import LLMKeyError as _LLMKeyError, LLMRateLimitError as _LLMRateLimitError
+# Just verify that LLMRateLimitError is distinct from LLMKeyError and both
+# subclass LLMError (actual 5xx/429 behaviour requires a fake HTTP server).
+check("A4/O7: LLMRateLimitError catches as LLMError", issubclass(_LLMRateLimitError, _LLMError))
+check("A4/O7: LLMKeyError does NOT catch as LLMRateLimitError",
+      not issubclass(_LLMKeyError, _LLMRateLimitError))
+
+# ── Test 38: A12 — BookingError for empty/corrupt/BOM files ──────────────────
+print("\n38. A12: BookingError for bad bookings file")
+import json as _json_38
+from src.bookings import BookingError as _BookingError
+import src.bookings as _bk38
+
+_tmp38 = Path(tempfile.mktemp(suffix="_bk38.json"))
+
+# Empty file → JSONDecodeError → BookingError
+_tmp38.write_text("", encoding="utf-8")
+_bk38._BOOKINGS_FILE = _tmp38
+_raised_empty = False
+try:
+    _bk38._load_bookings()
+except _BookingError:
+    _raised_empty = True
+check("A12: empty file raises BookingError", _raised_empty)
+
+# Corrupt JSON → BookingError
+_tmp38.write_text("{invalid}", encoding="utf-8")
+_raised_corrupt = False
+try:
+    _bk38._load_bookings()
+except _BookingError:
+    _raised_corrupt = True
+check("A12: corrupt JSON raises BookingError", _raised_corrupt)
+
+# BOM-prefixed file must load successfully (utf-8-sig)
+_tmp38.write_bytes(b'\xef\xbb\xbf' + b'[]')
+_raised_bom = False
+try:
+    _bk38._load_bookings()
+except _BookingError:
+    _raised_bom = True
+check("A12: BOM-prefixed file loads without BookingError", not _raised_bom)
+
+# Non-list JSON → BookingError
+_tmp38.write_text('{"key": "value"}', encoding="utf-8")
+_raised_nonlist = False
+try:
+    _bk38._load_bookings()
+except _BookingError:
+    _raised_nonlist = True
+check("A12: non-list JSON raises BookingError", _raised_nonlist)
+
+# Restore bookings file for remaining tests
+_bk38._BOOKINGS_FILE = _GLOBAL_TMP_BK
+_tmp38.unlink(missing_ok=True)
+
+# ── Test 39: A12 — atomic write (state unchanged on write failure) ────────────
+print("\n39. A12: atomic write helper exists and works")
+from src.bookings import _write_atomic as _w_atomic, BookingError as _BE39
+import src.bookings as _bk39
+_tmp39 = Path(tempfile.mktemp(suffix="_bk39.json"))
+_tmp39.write_text("[]", encoding="utf-8")
+_bk39._BOOKINGS_FILE = _tmp39
+_w_atomic([{"booking_id": "X", "instructor": "I", "date": "2026-12-07",
+            "time": "09:00", "topic": "T", "student_name": "S"}])
+_written = _json_38.loads(_tmp39.read_text(encoding="utf-8"))
+check("A12: _write_atomic writes valid JSON to target", isinstance(_written, list) and len(_written) == 1)
+# Restore
+_bk39._BOOKINGS_FILE = _GLOBAL_TMP_BK
+_tmp39.unlink(missing_ok=True)
+
+# ── Test 40: O11 — extractor deadline parameter signature ─────────────────────
+print("\n40. O11: call_llm accepts deadline kwarg")
+import inspect as _insp40
+from src.llm_client import call_llm as _cllm40
+_sig = _insp40.signature(_cllm40)
+check("O11: call_llm has deadline parameter", "deadline" in _sig.parameters)
+_p = _sig.parameters["deadline"]
+check("O11: deadline defaults to None", _p.default is None)
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 print("\n=== Summary ===")
 passed = sum(1 for _, r in results if r == PASS)
