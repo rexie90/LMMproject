@@ -1,4 +1,4 @@
-# Mawid — Prompt v1 vs v2 Comparison
+# Mawidak — Prompt v1 vs v2 Comparison
 
 **Run date:** 2026-12-02  
 **Model(s) used:** gemini-3.5-flash-lite  

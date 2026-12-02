@@ -308,7 +308,7 @@ def write_markdown(results: list[dict], run_date: str, v2_prompt_sample: str) ->
     all_models = sorted({m for r in results for m in r.get("v1_models", []) + r.get("v2_models", []) if m})
     model_str = ", ".join(all_models) if all_models else "see terminal"
     lines = [
-        "# Mawid — Prompt v1 vs v2 Comparison",
+        "# Mawidak — Prompt v1 vs v2 Comparison",
         "",
         f"**Run date:** {run_date}  ",
         f"**Model(s) used:** {model_str}  ",

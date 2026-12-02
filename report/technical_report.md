@@ -148,7 +148,12 @@ Five few-shot examples (Wk3 slides 21–31) cover Arabic multi-slot, English wit
 ### 4.3 Comparison Results
 
 **Run date:** 2026-12-02. Model: `gemini-3.5-flash-lite` (primary 503/429, fallback used for all calls).  
-**Pass criterion (same for v1 and v2):** extracted instructor name must exactly match `instructors.json`; time must be `null` for ambiguous input (no AM/PM). Live Gemini calls; full outputs in `evaluation/prompt_comparison.md`.
+**Pass criteria (per case, same for v1 and v2):** Live Gemini calls; full outputs in `evaluation/prompt_comparison.md`.
+- C1/C2: `intent=provide_info` · instructor equals exact canonical name · date≠null · time as expected (09:00 / 10:30)
+- C3: `intent=provide_info` · topic≠null (3 independent runs)
+- C4: `intent=correction` · time=10:30 · instructor/date/topic/student_name=null
+- C5: time=null (ambiguous bare hour, no AM/PM)
+- C6: date equals next Sunday computed from run's today
 
 | Input | Description | v1 | v2 |
 |---|---|---|---|
