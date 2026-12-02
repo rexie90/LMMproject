@@ -123,7 +123,7 @@ Actually change my name to Sara Al-Mohammed
 - `asking_for` hint (Rule 11): short answers after bot's question go to that slot, not off_topic
 
 **Comparison run (2026-12-02): v1 = 3/6, v2 = 6/6.**  
-*Model: gemini-3.5-flash-lite. Per-case criteria (v1 and v2 identical): C1/C2 — instructor=exact canonical name, date≠null, time as expected; C3 — topic≠null (3 runs); C4 — intent=correction, time=10:30, other slots null; C5 — time=null; C6 — date=next Sunday from run's today. Live Gemini calls; full raw outputs in `evaluation/prompt_comparison.md`.*
+*Model: gemini-3.5-flash-lite. Per-case criteria (v1 and v2 identical): C1/C2 — instructor=exact canonical name, date=expected date (next Sunday / next Monday from run's today), time as expected; C3 — topic≠null (3 runs); C4 — intent=correction, time=10:30, other slots null; C5 — time=null; C6 — date=next Sunday from run's today. Live Gemini calls; full raw outputs in `evaluation/prompt_comparison.md`.*
 
 | Case | Description | v1 | v2 |
 |---|---|---|---|

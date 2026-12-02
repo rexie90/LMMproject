@@ -104,28 +104,31 @@ def _make_cases() -> list[dict]:
     s6 = new_state(); s6["language"] = "AR"; s6["_today"] = TODAY
 
     # A23: ONE pass function per case, used for BOTH v1 and v2.
-    # C6 next Sunday is computed from TODAY (same as the prompt's week table).
+    # C1/C2/C6 dates are computed from TODAY (same as the prompt's week table).
     from datetime import date as _d, timedelta as _td
     _today_d = _d.fromisoformat(TODAY)
     _days_to_sun = (6 - _today_d.weekday() + 7) % 7 or 7
     _next_sunday = str(_today_d + _td(days=_days_to_sun))
+    _days_to_mon = (0 - _today_d.weekday() + 7) % 7 or 7
+    _next_monday = str(_today_d + _td(days=_days_to_mon))
 
     def _c1_pass(p):
-        # C1/C2: instructor == exact canonical name AND date AND time
+        # C1: instructor == exact canonical name AND date == next Sunday AND time == 09:00
         return (
             p is not None
             and p["intent"] == "provide_info"
             and _has_exact_instructor(p, "Dr. Sara (sample)")
-            and p["updates"].get("date") is not None
+            and p["updates"].get("date") == _next_sunday
             and p["updates"].get("time") == "09:00"
         )
 
     def _c2_pass(p):
+        # C2: instructor == exact canonical name AND date == next Monday AND time == 10:30
         return (
             p is not None
             and p["intent"] == "provide_info"
             and _has_exact_instructor(p, "Dr. Khalid (sample)")
-            and p["updates"].get("date") is not None
+            and p["updates"].get("date") == _next_monday
             and p["updates"].get("time") == "10:30"
         )
 
