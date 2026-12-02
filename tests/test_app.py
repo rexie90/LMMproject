@@ -169,6 +169,180 @@ else:
     check("N5: AppTest for Another day starts without exception", False)
     print(f"    Exception: {at_n5.exception}")
 
+# ── F-02: Full conversation with fake extractor ──────────────────────────────
+# Scenario: instructor+date+time(booked)+topic → ask name → name → suggest
+# (09:30, 10:30) → pending_input=10:30 → confirm → name correction → Confirm Booking → booked
+print("\n--- F02: Full conversation with fake extractor ---")
+import json as _json_f02
+import src.extractor as _ext_f02
+import src.bookings as _bk_f02
+import src.state as _st_f02
+
+# Ensure sample_merged_for does not block the temp file merge
+_bk_f02._sample_merged_for = ""
+
+_saved_llm_f02 = _ext_f02.call_llm
+
+# 5 fake LLM responses in order:
+#  1. turn1 message: instructor+date+time(booked)+topic; student_name=null
+#  2. turn2 "Sara Ali": student_name provided; triggers conflict (10:00 booked on 2026-12-13)
+#  3. pending_input "10:30" (time button click): provide_info, time=10:30
+#  4. turn4 name correction: correction, student_name=Sara Mohammed
+#  5. pending_input "yes" (Confirm Booking): confirm intent
+_f02_responses = iter([
+    _json_f02.dumps({"intent": "provide_info", "updates": {
+        "instructor": "Dr. Sara (sample)", "date": "2026-12-13", "time": "10:00",
+        "topic": "exam review", "student_name": None, "course_code": None,
+    }}),
+    _json_f02.dumps({"intent": "provide_info", "updates": {
+        "instructor": None, "date": None, "time": None, "topic": None,
+        "student_name": "Sara Ali", "course_code": None,
+    }}),
+    _json_f02.dumps({"intent": "provide_info", "updates": {
+        "instructor": None, "date": None, "time": "10:30", "topic": None,
+        "student_name": None, "course_code": None,
+    }}),
+    _json_f02.dumps({"intent": "correction", "updates": {
+        "instructor": None, "date": None, "time": None, "topic": None,
+        "student_name": "Sara Mohammed", "course_code": None,
+    }}),
+    _json_f02.dumps({"intent": "confirm", "updates": {
+        "instructor": None, "date": None, "time": None, "topic": None,
+        "student_name": None, "course_code": None,
+    }}),
+])
+
+try:
+    _ext_f02.call_llm = lambda *a, **k: next(_f02_responses)
+
+    at_f02 = AppTest.from_file(_app_path, default_timeout=30)
+    at_f02.run(timeout=30)
+    check("F02: app starts without exception for conversation test", not at_f02.exception)
+    if at_f02.exception:
+        print(f"    Exception: {at_f02.exception}")
+
+    # Turn 1: provide instructor, date=2026-12-13, time=10:00 (pre-booked), topic
+    at_f02.session_state["pending_input"] = (
+        "Book Dr. Sara on December 13 at 10, topic is exam review"
+    )
+    at_f02.run(timeout=30)
+    _bs1 = at_f02.session_state.get("booking_state", {})
+    check("F02-turn1: step=ask (student_name missing)", _bs1.get("step") == "ask")
+    check("F02-turn1: asking_for=student_name", _bs1.get("asking_for") == "student_name")
+    check("F02-turn1: instructor set", _bs1.get("instructor") == "Dr. Sara (sample)")
+    check("F02-turn1: topic set", bool(_bs1.get("topic")))
+    _msgs1 = at_f02.session_state.get("messages", [])
+    _last_bot1 = next((m for m in reversed(_msgs1) if m["role"] == "assistant"), None)
+    _reply1 = (_last_bot1 or {}).get("content", "")
+    check("F02-turn1: reply asks for name",
+          "name" in _reply1.lower() or "اسم" in _reply1)
+    _btn_labels1 = [b.label for b in at_f02.button]
+    check("F02-turn1: no Confirm Booking button",
+          "Confirm Booking" not in _btn_labels1 and "تأكيد الحجز" not in _btn_labels1)
+
+    # Turn 2: provide name Sara Ali → all slots filled → 10:00 booked → suggest
+    at_f02.session_state["pending_input"] = "Sara Ali"
+    at_f02.run(timeout=30)
+    _bs2 = at_f02.session_state.get("booking_state", {})
+    check("F02-turn2: step=suggest (10:00 booked on 2026-12-13)", _bs2.get("step") == "suggest")
+    check("F02-turn2: time cleared after conflict", _bs2.get("time") is None)
+    _sug2 = at_f02.session_state.get("suggested_times", [])
+    check("F02-turn2: nearest=[09:30, 10:30]", set(_sug2) == {"09:30", "10:30"})
+    _btn_labels2 = [b.label for b in at_f02.button]
+    check("F02-turn2: time suggestion buttons visible",
+          "09:30" in _btn_labels2 and "10:30" in _btn_labels2)
+    _last_bot2 = next((m for m in reversed(at_f02.session_state.get("messages", []))
+                       if m["role"] == "assistant"), None)
+    _reply2 = (_last_bot2 or {}).get("content", "")
+    check("F02-turn2: reply mentions booked/unavailable",
+          "booked" in _reply2.lower() or "unavailable" in _reply2.lower())
+
+    # Simulate clicking "10:30" button (sets pending_input="10:30" and reruns)
+    at_f02.session_state["pending_input"] = "10:30"
+    at_f02.run(timeout=30)
+    _bs3 = at_f02.session_state.get("booking_state", {})
+    check("F02-10:30 click: step=confirm", _bs3.get("step") == "confirm")
+    check("F02-10:30 click: time=10:30", _bs3.get("time") == "10:30")
+    check("F02-10:30 click: instructor unchanged", _bs3.get("instructor") == "Dr. Sara (sample)")
+    _btn_labels3 = [b.label for b in at_f02.button]
+    check("F02-10:30 click: Confirm Booking button visible",
+          "Confirm Booking" in _btn_labels3 or "تأكيد الحجز" in _btn_labels3)
+    check("F02-10:30 click: Edit button visible",
+          "Edit" in _btn_labels3 or "تعديل" in _btn_labels3)
+
+    # Turn 4: name correction
+    at_f02.session_state["pending_input"] = "Actually my name is Sara Mohammed"
+    at_f02.run(timeout=30)
+    _bs4 = at_f02.session_state.get("booking_state", {})
+    check("F02-correction: step=confirm", _bs4.get("step") == "confirm")
+    check("F02-correction: student_name=Sara Mohammed",
+          _bs4.get("student_name") == "Sara Mohammed")
+    check("F02-correction: time still 10:30 (unchanged)", _bs4.get("time") == "10:30")
+    check("F02-correction: instructor unchanged",
+          _bs4.get("instructor") == "Dr. Sara (sample)")
+    _btn_labels4 = [b.label for b in at_f02.button]
+    check("F02-correction: Confirm Booking still visible",
+          "Confirm Booking" in _btn_labels4 or "تأكيد الحجز" in _btn_labels4)
+
+    # Turn 5: Confirm Booking (pending_input="yes")
+    at_f02.session_state["pending_input"] = "yes"
+    at_f02.run(timeout=30)
+    _bs5 = at_f02.session_state.get("booking_state", {})
+    check("F02-confirm: step=booked", _bs5.get("step") == "booked")
+    _bid = _bs5.get("booking_id")
+    check("F02-confirm: booking_id present", bool(_bid))
+
+    # Check saved record in temp bookings file
+    if _bid:
+        _saved_bks = _json_f02.loads(_TMP_BK_APP.read_text(encoding="utf-8"))
+        _new_recs = [r for r in _saved_bks
+                     if r.get("date") == "2026-12-13"
+                     and r.get("time") == "10:30"
+                     and r.get("student_name") == "Sara Mohammed"]
+        check("F02-confirm: saved record has correct date/time/name", len(_new_recs) == 1)
+        if _new_recs:
+            _r = _new_recs[0]
+            check("F02-confirm: saved record instructor=Dr. Sara (sample)",
+                  _r.get("instructor") == "Dr. Sara (sample)")
+            check("F02-confirm: saved record topic=exam review",
+                  _r.get("topic") == "exam review")
+
+finally:
+    _ext_f02.call_llm = _saved_llm_f02
+
+# ── F-02: off_topic with stray time must leave time unchanged ─────────────────
+print("\n--- F02: off_topic stray time → time unchanged ---")
+_saved_llm_ot = _ext_f02.call_llm
+_ext_f02.call_llm = lambda *a, **k: _json_f02.dumps({
+    "intent": "off_topic",
+    "updates": {
+        "instructor": None, "date": None, "time": "11:00", "topic": None,
+        "student_name": None, "course_code": None,
+    },
+})
+try:
+    at_ot = AppTest.from_file(_app_path, default_timeout=30)
+    at_ot.run(timeout=30)
+    # Inject pre-filled state with time=10:30 and a user message so the start screen hides
+    _ot_state = _st_f02.new_state()
+    _ot_state.update({
+        "instructor": "Dr. Sara (sample)", "date": "2026-12-13",
+        "time": "10:30", "topic": "exam review", "student_name": "Sara Ali",
+        "language": "EN", "step": "confirm", "confirmed": True,
+    })
+    at_ot.session_state["booking_state"] = _ot_state
+    at_ot.session_state["messages"] = at_ot.session_state.get("messages", []) + [
+        {"role": "user", "content": "Sara Ali", "lang": "EN"},
+    ]
+    at_ot.session_state["pending_input"] = "What is the weather today?"
+    at_ot.run(timeout=30)
+    _bs_ot = at_ot.session_state.get("booking_state", {})
+    check("F02-ot: off_topic stray time=11:00 not applied; time stays 10:30",
+          _bs_ot.get("time") == "10:30")
+    check("F02-ot: off_topic → step=redirect", _bs_ot.get("step") == "redirect")
+finally:
+    _ext_f02.call_llm = _saved_llm_ot
+
 # Summary
 print("\n=== Summary ===")
 passed = sum(1 for _, r in results if r == PASS)
