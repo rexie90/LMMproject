@@ -3,19 +3,19 @@
 
 ---
 
-## Slide 1: Title (30 s — Retaj)
+## Slide 1: Title (20 s — Retaj)
 
 **موعدك · Mawidak**  
 Office-Hours Appointment Booking Chatbot
 
 CS4509 – Special Topics I: LLM Applications  
-Group [XX] | Umm Al-Qura University
+Group 4 | Umm Al-Qura University
 
 Members: Retaj · Lina · Raghad · Taleen
 
 ---
 
-## Slide 2: Problem & Motivation (~1 min — Retaj)
+## Slide 2: Problem & Motivation (~40 s — Retaj)
 
 **The problem:**
 - Students must manually check schedules, call or email faculty, and confirm appointments.
@@ -58,9 +58,11 @@ Student → Streamlit UI → Extractor (Gemini) → State + Validators → Polic
 
 ### Demo Script
 
-**Scenario:** Student gives all required fields in one message, discovers the slot is taken, picks a free time (missing-field turn), then corrects her name before confirming.
+**Before starting:** Delete `data/bookings_runtime.json` (so the pre-booked slot is loaded fresh from `data/bookings.json`).
 
-Pre-booked slot used: Dr. Sara on Sunday 2026-12-27 at 10:00 (MWD-20261227-0001).
+**Scenario:** Student omits her name (MISSING FIELD), provides it (triggers conflict — slot taken), picks a free time, then corrects her name before confirming (CORRECTION), and confirms (STRUCTURED RESULT).
+
+Pre-booked slot used: Dr. Sara on Sunday 2026-12-27 at 10:00 (MWD-20261227-0001, in `data/bookings.json`).
 
 ---
 
@@ -68,31 +70,39 @@ Pre-booked slot used: Dr. Sara on Sunday 2026-12-27 at 10:00 (MWD-20261227-0001)
 
 **[Point to the start screen: 3 instructor buttons (Dr. Sara, Dr. Khalid, Dr. Lama) and 3 example messages. Explain: students do not need to type exact names — Recognition over recall.]**
 
-**Turn 1 — give ALL five required fields in one message (triggers conflict):**
+**Turn a — give instructor, date, time, topic but NOT student name (MISSING FIELD):**
 ```
-I want to book Dr. Sara on December 27 at 10:00, the topic is exam review and my name is Sara Mohammed
+Book Dr. Sara on Sunday December 27 at 10:00 about exam review
 ```
-*Expected: bot detects the 10:00 slot is taken (pre-booked), replies with conflict message. Two time buttons appear below (09:30 and 10:30). Sidebar shows all slots except time are filled.*
+*Expected: bot detects the name slot is missing and asks for the student's name. Sidebar shows instructor, date, time, topic filled; Name shows "—".*
 
-**[Point to the sidebar state panel — Time shows "—". Point to the step indicator: still step 1.]**
+**[Point to sidebar: Name row is empty "—". This is the MISSING FIELD moment — the bot asks for exactly the missing piece.]**
 
-**Turn 2 — click the "10:30" time button (or type it):**
+**Turn b — provide name (triggers availability check → conflict):**
+```
+My name is Lina Nasser
+```
+*Expected: all slots now filled; bot detects 10:00 is taken (pre-booked); replies with conflict message. Time reset to "—". Two time buttons appear (09:30, 10:30).*
+
+**[Point to sidebar: Time shows "—". Point to step indicator: still step 1.]**
+
+**Turn c — click the "10:30" time button:**
 ```
 10:30
 ```
-*Expected: bot shows confirmation summary with all five fields. Step indicator moves to step 2 "Confirm". Two buttons appear: amber "Confirm Booking" and "Edit".*
+*Expected: bot shows confirmation summary with all five fields. Step indicator moves to step 2 "Confirm". Amber "Confirm Booking" and "Edit" buttons appear.*
 
 **[Point to the amber Confirm Booking button — the only amber element on screen. Explain: Error prevention via explicit confirmation.]**
 
-**Turn 3 — make a name correction (type it, to show correction-without-restart):**
+**Turn d — make a name correction (CORRECTION):**
 ```
-Actually change my name to Sara Al-Mohammed
+Actually, change my name to Lina Al-Nasser
 ```
 *Expected: bot updates student_name only, re-shows confirmation summary. The Name row in the sidebar is highlighted amber with a "تم التحديث · updated" badge. A toast notification appears.*
 
-**[Point to the amber highlight on the Name row. Explain: User control and freedom — only the changed slot is updated.]**
+**[Point to the amber highlight on the Name row. Explain: User control and freedom — only the changed slot is updated. Date, time, instructor unchanged.]**
 
-**Turn 4 — click "Confirm Booking":**
+**Turn e — click "Confirm Booking" (STRUCTURED RESULT):**
 *Expected: bot shows "Booking confirmed!" with booking ID (MWD-20261227-0002 or similar) and JSON record. Step indicator moves to step 3 "Booked". Sidebar chip turns green "تم الحجز · Booked".*
 
 **[Point to the booking ID in monospace font and the JSON structure. Point to the green chip in the sidebar.]**
@@ -109,7 +119,7 @@ Actually change my name to Sara Al-Mohammed
 
 ## Slide 5: Prompt Engineering (~1 min — Retaj)
 
-**v1 (baseline):** task description only, no examples, no instructor list, no context.
+**v1 (baseline):** one-line role + JSON shape + today's date only — no instructor list, no examples, no rules.
 
 **v2 (improved):**
 - Role + Task + Format structure (Wk4 slide 18)
@@ -142,7 +152,7 @@ Actually change my name to Sara Al-Mohammed
 
 ## Slide 6: Evaluation Results (~1 min — Taleen)
 
-**Run date:** 2026-12-02 (official run — final code). Model: `gemini-3.5-flash-lite` (primary 429 from the first call). **23/23 PASS.**
+**Run date:** 2026-12-03 (official — Run 6). Models: `gemini-3.5-flash-lite` (most checks); `gemini-3.1-flash-lite` (T5a/T5c/T5d — 429 on fallback). **23/23 PASS. Total elapsed: 60.3 s.**
 
 | Test | Scenario | Checks | Result |
 |---|---|---|---|
@@ -152,7 +162,7 @@ Actually change my name to Sara Al-Mohammed
 | T4 | Ambiguous/incomplete | 4 | PASS — "الساعة 7" → null; outside-hours rejected |
 | T5 | Invalid/unsupported (5 sub-cases) | 5 | PASS — unknown instructor, past date, bad hours, off-topic, cancel |
 
-**Key observations:** T3 ✓ — conflict detected, nearest free times offered, name correction after summary without restart. T4 ✓ — "الساعة 7" (no AM/PM) → time=null, re-ask for time; previous run failure was resolved by strengthening Rule 3 (AMBIGUOUS HOUR) in the code audit. Prior run (2026-12-01): 21/23 PASS; both failures were test-script issues or LLM non-determinism, now fixed. Full discussion in `evaluation/analysis.md`.
+**Key observations:** T3 ✓ — conflict detected, nearest free times offered, name correction after summary without restart. T4 ✓ — "الساعة 7" (no AM/PM) → time=null; bot asks for the next missing slot (the date), not "AM or PM?" — a future improvement (Wk9–11 slide 27). Previous run failure resolved by strengthening Rule 3 (AMBIGUOUS HOUR) in the code audit. Prior run (2026-12-01): 21/23 PASS; both failures fixed. Full discussion in `evaluation/analysis.md`.
 
 ---
 
