@@ -111,7 +111,7 @@ Language is detected per turn (Arabic letters present → AR, else EN; Wk2). The
 ### 3.6 Privacy and Responsible AI
 
 - **No student ID or phone number** is collected — only name and course code (optional).
-- **Confirmation before saving:** the bot shows a full summary and waits for explicit "yes" before writing to `bookings_runtime.json`. The confirmation flag is reset whenever errors occur or the user makes a correction, so a re-confirmation is always required after any change. Availability is re-checked immediately before `save_booking()` is called.
+- **Confirmation before saving:** the bot shows a full summary and waits for explicit "yes" before writing to `bookings_runtime.json`. The confirmation flag is reset whenever errors occur or the user makes a correction, so a re-confirmation is always required after any change. On confirmation, `book_if_available()` atomically checks availability and saves the booking under a lock — preventing double-booking.
 - **Input validation at the boundary:** all user-supplied values are validated before being stored or used in availability checks.
 
 ### 3.7 User Interface
@@ -128,7 +128,7 @@ v1 is a minimal system prompt (full text in Appendix B.1): one-line role, the ou
 
 ### 4.2 Prompt v2 (Improved)
 
-v2 applies four key techniques from the course (full prompt text in Appendix B):
+v2 applies five key techniques from the course (full prompt text in Appendix B):
 
 - **Role + Task + Format** (Wk4 slide 18): `## ROLE`, `## TASK`, `## OUTPUT FORMAT`, `## RULES`, `## EXAMPLES` sections with `##` delimiters (Wk4 slides 21–23).
 - **Context injection**: instructor list with office hours (Rule 9: use exact names for known instructors, return as-typed for unknown so the app can reject with an informative error message, null for generic "الدكتور"); today's date + pre-computed 7-day table for relative date resolution (Rules 1–2).
@@ -202,7 +202,7 @@ Five tests cover the main scenarios:
 
 ### 5.3 Manual Browser Testing
 
-Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layout, and sidebar state. Session A (Arabic): Dr. Sara on Monday → office-hours error → corrected to Sunday → booking MWD-20261129-0001. Session B (English): Dr. Khalid at 09:00 → hours error → corrected to 10:30 → booking MWD-20261207-0001.
+Manual browser sessions on 2026-12-03 ran the final app with real Gemini calls: the English demo script (missing field, booked-slot conflict with suggested times, name correction, confirmation with booking ID and JSON) and an Arabic single-message booking with RTL summary. Figures 1–6 are screenshots from these sessions.
 
 ---
 
@@ -211,7 +211,7 @@ Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layo
 ### 6.1 Limitations
 
 1. **Free-tier rate limits:** The Gemini free tier applies per-minute quotas (429). The fallback chain handles this automatically, but long sessions may still require spacing between runs.
-2. **LLM non-determinism:** The model can occasionally ignore explicit prompt rules. v2 improvements (Rule 3 AMBIGUOUS HOUR with 08-17 range reasoning; Rule 9 INSTRUCTOR NAMES with as-typed fallback) reduced this — the official run shows 23/23 PASS — but edge cases may still arise in production. When the system returns null for an ambiguous time, it re-asks for time generically rather than asking "Did you mean 7 AM or 7 PM?"; a future `clarifying_time` step in `policy.py` would address this more precisely (Wk9–11 slide 27).
+2. **LLM non-determinism:** The model can occasionally ignore explicit prompt rules. v2 improvements (Rule 3 AMBIGUOUS HOUR with 08-17 range reasoning; Rule 9 INSTRUCTOR NAMES with as-typed fallback) reduced this — the official run shows 23/23 PASS — but edge cases may still arise in production. When the system returns null for an ambiguous time, it asks for the next missing slot (the date in T4) rather than asking "Did you mean 7 AM or 7 PM?"; a future `clarifying_time` step in `policy.py` would address this more precisely (Wk9–11 slide 27).
 3. **Local deployment only:** No hosting or authentication — requires a local Python 3.11 environment.
 4. **Sample instructors only:** The three instructors and their schedules are fictional; a production system would integrate with a real faculty directory.
 5. **No full conversation history in prompt:** The LLM sees only the current message plus the slot state summary, not prior turns. Intentional for cost and context reasons.
@@ -220,7 +220,7 @@ Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layo
 
 | Risk | Mitigation | Code reference |
 |---|---|---|
-| Saving incorrect booking data | Explicit confirmation step; `confirmed` reset on any error or correction; availability re-checked before `save_booking()`. | `policy.py:next_action` |
+| Saving incorrect booking data | Explicit confirmation step; `confirmed` reset on any error or correction; `book_if_available()` atomically checks availability and saves under a lock on confirm. | `policy.py:next_action`; `bookings.py:book_if_available` |
 | Collecting unnecessary personal data | No student ID or phone number; `validate_slot("student_name")` rejects values containing digits. | `validators.py` |
 | LLM producing invalid records | All LLM-returned slot values pass `validate_slot` before being stored — LLM output never trusted directly. | `state.py:apply_updates` |
 | Relative-date errors | v2 injects a pre-computed 7-day date table; LLM looks up dates rather than computing them. | `prompts.py:_week_dates_table` |
@@ -253,6 +253,7 @@ All members contributed to the design discussions and the final presentation.
 2. Streamlit Inc. (2026). *Streamlit documentation*. https://docs.streamlit.io
 3. CS4509 Lecture Slides, Weeks 1–11. Umm Al-Qura University, Jamoum University College. 2026.
 4. Weizenbaum, J. (1966). ELIZA — A computer program for the study of natural language communication between man and machine. *Communications of the ACM*, 9(1), 36–45.
+5. Nielsen, J. (1994). 10 Usability Heuristics for User Interface Design. Nielsen Norman Group. https://www.nngroup.com/articles/ten-usability-heuristics/
 
 **AI Tools Disclosure:** This project used Claude Code (Anthropic) as a coding assistant for implementation, debugging, and test-script generation. All generated code was reviewed, tested against real Gemini API calls, and validated by the team before inclusion. The LLM API calls recorded in the evaluation section were executed live against the real Gemini API; no outputs were simulated.
 
