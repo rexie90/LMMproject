@@ -2,7 +2,7 @@
 
 ## Test Run History
 
-Five runs were attempted. Runs 1–3 are kept as history (pre-audit code); Run 4 is history (audited code, before the final check); **Run 5 (2026-12-02) on the final code after the final check is the official result.**
+Six runs were attempted. Runs 1–3 are kept as history (pre-audit code); Runs 4–5 are history (audited/final-check code); **Run 6 (2026-12-03) on the final code with the full check suite is the official result.**
 
 | Run | Date | Code state | Checks | Result |
 |---|---|---|---|---|
@@ -10,13 +10,14 @@ Five runs were attempted. Runs 1–3 are kept as history (pre-audit code); Run 4
 | Run 2 | 2026-11-30 | After B7-B10 fixes | Incomplete | 3 attempted, 3 PASS, rest HTTP 504 (server unavailable) |
 | Run 3 | 2026-12-01 | After B1-B10 fixes, before code audit (G1-G8) | 23 | 21/23 PASS, 2 FAIL |
 | Run 4 | 2026-12-02 | Final audited code (all G1–G8 fixes applied; before the final check) | 23 | 23/23 PASS |
-| **Run 5 (official)** | **2026-12-02** | **Final code after the final check (G1–G5 of lina_final_check.md applied)** | **23** | **23/23 PASS** |
+| Run 5 | 2026-12-02 | Final code after the final check (commits 911ad6a–e54557d applied) | 23 | 23/23 PASS |
+| **Run 6 (official)** | **2026-12-03** | **Final code with updated check suite (C1 C3 T1-T4 test fixes, cb4958d)** | **23** | **23/23 PASS** |
 
 ### Run 1 (2026-11-25) — History only (pre-audit code)
 
 **Code state:** Before Lina's review fixes (B7-B10 not yet applied).  
 **Models:** gemini-3.5-flash-lite (primary 429); gemini-3.1-flash-lite for T5b and T5d.  
-**Note:** 18 checks were defined in the original test script. The script used different criteria (only final turn + slots check for T1, no intermediate-turn checks). This run is kept for reference but is superseded by Run 4.
+**Note:** 18 checks were defined in the original test script. The script used different criteria (only final turn + slots check for T1, no intermediate-turn checks). This run is kept for reference but is superseded by Run 6.
 
 ### Run 2 (2026-11-30) — Incomplete, not counted (pre-audit code)
 
@@ -30,9 +31,9 @@ Gemini returned HTTP 503 (primary) and 504 (all fallbacks) throughout the sessio
 
 ---
 
-## T1–T5 Results (Official Run — Run 5, 2026-12-02)
+## T1–T5 Results (Official Run — Run 6, 2026-12-03)
 
-**TODAY pin:** 2026-11-25. **Models:** gemini-3.8-flash (primary — 429 from the first call); gemini-3.5-flash-lite (fallback, used for all 23 checks). Total elapsed: 40.1 s.
+**TODAY pin:** 2026-11-25. **Models:** gemini-3.8-flash (primary — 503×2 then 429); gemini-3.5-flash-lite (fallback, most checks); gemini-3.1-flash-lite (T5a/T5c/T5d — secondary 429). Total elapsed: 60.3 s.
 
 | ID | Name | Checks | Result |
 |---|---|---|---|
@@ -46,9 +47,9 @@ Gemini returned HTTP 503 (primary) and 504 (all fallbacks) throughout the sessio
 
 ## Failure Analysis
 
-### Official Run — Run 5 (2026-12-02) — No failures
+### Official Run — Run 6 (2026-12-03) — No failures
 
-23/23 PASS. The two failures from Run 3 were resolved by the code audit (Run 4) and the final check (Run 5) confirmed all fixes hold.
+23/23 PASS. The two failures from Run 3 were resolved by the code audit (Run 4); Runs 5 and 6 confirmed all fixes hold on the progressively tightened check suite.
 
 ### Failures from Run 3 (2026-12-01) — resolved
 
@@ -64,9 +65,9 @@ Gemini returned HTTP 503 (primary) and 504 (all fallbacks) throughout the sessio
 **Root cause:** `gemini-3.5-flash-lite` resolved "الساعة 7" to 07:00 (7 AM) rather than returning null per Rule 3 of the v2 prompt. Rule 3 in the pre-audit prompt read: "If a time has no AM/PM context (e.g. bare '7'), return null for time." — this instruction was too vague.  
 **Resolution (G7):** Rule 3 was rewritten as "AMBIGUOUS HOUR": office hours are between 08:00 and 17:00; use the reading that falls inside that range (10 → 10:00, 2 → 14:00); if neither reading falls inside it (e.g. 7 → 07:00 or 19:00), return null. An explicit few-shot example for "الساعة 7" → all null was added. Run 4 T4 turn 3: **PASS** (time=null).
 
-### Observed issues (non-failure, Run 5)
+### Observed issues (non-failure, Run 6)
 
-1. **Primary model rate-limited (429 from the first call).** `gemini-3.8-flash` was already rate-limited when the run started (prior run had triggered the 10-minute block). The fallback `gemini-3.5-flash-lite` handled all 23 LLM calls without user-visible degradation. Total elapsed: 40.1 s.
+1. **Primary model rate-limited (503×2 then 429).** `gemini-3.8-flash` returned 503 on the first two attempts of T1-turn-1, then triggered a 429-block. The fallback `gemini-3.5-flash-lite` handled most calls; `gemini-3.1-flash-lite` was used for T5a/T5c/T5d when `gemini-3.5-flash-lite` also hit 429. All 23 checks passed without user-visible degradation. Total elapsed: 60.3 s.
 
 ---
 
@@ -83,7 +84,7 @@ The following bugs were found during the rehearsal run (`tests/run_tests.py`) an
 | B5 | App crashed on startup with `ModuleNotFoundError: No module named 'src'` | `streamlit run src/app.py` from the project root did not add the root to `sys.path` | Added `sys.path.insert(0, project_root)` at the top of `src/app.py`; fixed `AppTest` path in `tests/test_app.py` to use an absolute path |
 | B6 | A short topic answer ("I need help with my final project") was classified as `off_topic` during the T1 rehearsal run | An early version of v2 (before Rule 11) had no hint that the bot had just asked for the topic; the LLM treated the sentence as a general request | Added `state["asking_for"]` tracking in `src/policy.py` and Rule 11 to the v2 prompt in `src/prompts.py` |
 
-All bugs listed above (B1–B6) were found by the rehearsal run and by manual browser testing before the official T1–T5 run on 2026-11-25.
+All bugs listed above (B1–B6) were found by the rehearsal run and by manual browser testing before the first T1–T5 run (Run 1, 2026-11-25).
 
 ### Bugs found during code audit (after Run 3, fixed in Run 4)
 
@@ -114,7 +115,7 @@ Rule 3 was rewritten with explicit 08-17 range reasoning and a few-shot example 
 
 ### Improvement 2b: Better clarification for ambiguous time — future work
 
-When `time=null` due to ambiguity, the system re-asks for time generically rather than asking "7 AM or 7 PM?" specifically. A future `clarifying_time` step in `policy.py` would address this more precisely (Wk9–11 slide 27).
+When `time=null` due to ambiguity, the system asks for the next missing slot (the date in T4), not "AM or PM?" specifically. A future `clarifying_time` step in `policy.py` would address this more precisely (Wk9–11 slide 27).
 
 ---
 
@@ -164,7 +165,7 @@ When `time=null` due to ambiguity, the system re-asks for time generically rathe
 
 ### Risk 6: Storage errors corrupting the bookings file
 
-**Description:** A file I/O error during save could corrupt `bookings.json` or leave the user with no booking ID.
+**Description:** A file I/O error during save could corrupt `bookings_runtime.json` or leave the user with no booking ID.
 
 **Implemented mitigation:** `save_booking()` writes via an atomic tempfile + `os.replace()` pattern, so an interrupted write never corrupts the existing file. On failure, `BookingError` is raised and caught by `app.py`, which shows a user-facing error message without crashing.
 

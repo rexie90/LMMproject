@@ -4,9 +4,9 @@
 **Course:** CS4509 – Special Topics I: LLM Applications  
 **Institution:** Umm Al-Qura University, Jamoum University College  
 **Track:** C — Task-Oriented Chatbot  
-**Group:** [GROUP NUMBER]  
+**Group:** 4  
 **Submission date:** December 5, 2026  
-**Members:** [Member 1 name] (ID: [XXXXXXXX]) · [Member 2 name] (ID: [XXXXXXXX]) · [Member 3 name] (ID: [XXXXXXXX]) · [Member 4 name] (ID: [XXXXXXXX])
+**Members:** Retaj Alsakhri (ID: 445000770) · Lina Alsulami (ID: 445002200) · Raghad Alsharif (ID: 444010459) · Taleen Mandili (ID: 445005780)
 
 ---
 
@@ -34,7 +34,7 @@ A rule-based system would need a separate NLP pipeline per language plus a date 
 
 ### 1.5 Track C Requirements
 
-Mawidak is built for **Track C (Task-Oriented Chatbot)**: full booking flow, ≥3 required fields collected across turns, state shown in a side panel, missing information and corrections handled without restarting, structured result (confirmation summary + JSON booking record with ID).
+Mawidak is built for **Track C (Task-Oriented Chatbot)**: full booking flow, ≥3 required fields collected across turns, state maintained across turns (and shown in a side panel), missing information and corrections handled without restarting, structured result (confirmation summary + JSON booking record with ID).
 
 ---
 
@@ -80,7 +80,7 @@ The system has three layers: UI (`app.py`), LLM layer (`llm_client.py`, `prompts
 
 **The model understands; the code decides** (Wk9–11, slide 31). The LLM's only job is to extract *intent* and *slot values* from free text. All validation, availability checking, state management, and next-step logic are deterministic Python. This design:
 
-- Makes the core logic testable without any LLM call (59 unit tests in `test_phase2a.py` cover the full dialogue core).
+- Makes the core logic testable without any LLM call (150 offline checks in `test_phase2a.py` and 46 UI checks in `test_app.py` cover the full dialogue core).
 - Prevents the LLM from making invalid bookings or inventing availability.
 - Keeps booking decisions deterministic and testable: validation rules and availability checks are Python code, independent of any LLM call.
 
@@ -98,25 +98,25 @@ The LLM returns a fixed schema with two fields: `intent` (one of six values: pro
 
 ### 3.3 Slot Validation
 
-`validators.validate_slot()` enforces (Wk4 slides 40–41): instructor must exactly match a name in `instructors.json`; date must be a future YYYY-MM-DD on a valid office-hour day; time must be HH:MM on :00/:30 within the instructor's window; topic 5–200 chars; student_name 2–60 chars, no digits; course_code optional (`[A-Za-z]{2,4}\d{3,4}`). Cross-validation in `apply_updates` (Wk4 slides 40–41; the code decides, Wk9–11 slide 31) re-validates the existing date when the instructor changes, and re-validates the time when the date changes.
+`validators.validate_slot()` enforces (Wk4 slides 40–41): instructor must match a listed name after normalisation (case, title, '(sample)'); date must be a future YYYY-MM-DD on a valid office-hour day; time must be HH:MM on :00/:30 within the instructor's window; topic 5–200 chars; student_name 2–60 chars, no digits; course_code optional (`[A-Za-z]{2,4}\d{3,4}`). Cross-validation in `apply_updates` (Wk4 slides 40–41; the code decides, Wk9–11 slide 31) re-validates the existing date when the instructor changes, and re-validates the time when the date changes.
 
 ### 3.4 LLM Client and Reliability
 
-`llm_client.call_llm()` enforces a 30-second timeout per request; retries up to three times on 503 (1 s / 2 s back-off); on 429 immediately blocks the primary model for 10 minutes and falls back to `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`. `gemini-2.5-flash` returns 404 for new API keys and falls back transparently.
+`llm_client.call_llm()` enforces a 30-second timeout per request. Any 5xx or transport error is retried up to 3× (1 s / 2 s back-off); after three 5xx failures the primary is blocked for 5 minutes. On 429 the primary is blocked for 10 minutes. In both cases, and on 404, the client falls back to `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`.
 
 ### 3.5 Bilingual Support
 
-Language is detected per turn (Arabic Unicode letters → AR, else EN; Wk2). All reply strings are in `messages.py` with AR/EN versions. AR replies are rendered in an RTL HTML div; LTR spans prevent date/time reversal.
+Language is detected per turn (Arabic letters present → AR, else EN; Wk2). The detected language is kept unchanged for digit-only input, course codes, short yes/ok words, and answers to name or topic questions. All reply strings are in `messages.py` with AR/EN versions. AR replies are rendered in an RTL HTML div; LTR spans prevent date/time reversal.
 
 ### 3.6 Privacy and Responsible AI
 
 - **No student ID or phone number** is collected — only name and course code (optional).
-- **Confirmation before saving:** the bot shows a full summary and waits for explicit "yes" before writing to `bookings.json`. The confirmation flag is reset whenever errors occur or the user makes a correction, so a re-confirmation is always required after any change. Availability is re-checked immediately before `save_booking()` is called.
+- **Confirmation before saving:** the bot shows a full summary and waits for explicit "yes" before writing to `bookings_runtime.json`. The confirmation flag is reset whenever errors occur or the user makes a correction, so a re-confirmation is always required after any change. Availability is re-checked immediately before `save_booking()` is called.
 - **Input validation at the boundary:** all user-supplied values are validated before being stored or used in availability checks.
 
 ### 3.7 User Interface
 
-The Streamlit UI applies four Nielsen UX principles. **Recognition over recall**: instructor buttons on the start screen — no exact names to type. **Visibility of system status**: a three-step indicator (Collecting → Confirm → Booked) stays visible under the header; the sidebar shows each slot's fill status after every turn. **Error prevention**: explicit Confirm and Edit buttons before saving; Cancel requires two-step confirmation. **User control and freedom**: any slot corrected after the summary without restarting. Theme colors (`#14213d`, `#e8a317`) and font (Readex Pro) are set in `.streamlit/config.toml` and `src/theme.py`.
+The Streamlit UI applies four Nielsen UX principles: **recognition over recall** (instructor buttons on the start screen), **visibility of system status** (three-step progress indicator and sidebar slot panel), **error prevention** (explicit Confirm/Edit buttons before saving; two-step cancel), and **user control** (any slot correctable after the summary without restarting).
 
 ---
 
@@ -124,14 +124,7 @@ The Streamlit UI applies four Nielsen UX principles. **Recognition over recall**
 
 ### 4.1 Prompt v1 (Baseline)
 
-v1 is a minimal system prompt containing:
-- Task description ("You are a booking assistant…")
-- Output schema (JSON only, no markdown fences)
-- Today's date
-- Instruction to convert dates to YYYY-MM-DD and times to HH:MM
-- Null for fields not mentioned
-
-v1 has no role framing, no instructor list, no few-shot examples, and no `asking_for` hint.
+v1 is a minimal system prompt (full text in Appendix B.1): one-line role, the output JSON schema, today's date, and date/time conversion instructions. It has no instructor list, no few-shot examples, no rules and no `asking_for` hint.
 
 ### 4.2 Prompt v2 (Improved)
 
@@ -192,9 +185,9 @@ Five tests cover the main scenarios:
 
 ### 5.2 Official Test Results
 
-**Run date:** 2026-12-02 (official run on final code after the final check).  
+**Run date:** 2026-12-03 (official run — Run 6 — on final code with the full check suite).  
 `state["_today"]="2026-11-25"` pinned for deterministic date validation.  
-**Model:** `gemini-3.8-flash` (primary — 429 from the first call); `gemini-3.5-flash-lite` (fallback, used for all 23 checks). Total elapsed: 40.1 s.  
+**Models:** `gemini-3.8-flash` (primary — 503×2 then 429); `gemini-3.5-flash-lite` (fallback, most checks); `gemini-3.1-flash-lite` (T5a/T5c/T5d). Total elapsed: 60.3 s.  
 **Result: 23 PASS / 0 FAIL out of 23 checks** (see Appendix A for the full per-check table)
 
 | ID | Test Name | Checks | Result | Key Observation |
@@ -205,11 +198,11 @@ Five tests cover the main scenarios:
 | T4 | Ambiguous / incomplete | 4 | PASS | "الدكتور" → instructor=null ✓; "الساعة 7" → time=null ✓ (Rule 3 AMBIGUOUS HOUR); 07:00 rejected as outside hours ✓. |
 | T5 | Invalid / unsupported (5 sub-cases) | 5 | PASS | Unknown instructor, past date, outside hours, off-topic, Arabic cancel all handled gracefully. |
 
-**Previous runs:** A 2026-11-25 run returned 18/18 PASS on a smaller 18-check script (pre-B7-B10 fixes); a 2026-11-30 attempt halted by HTTP 504; a 2026-12-01 run returned 21/23 PASS — T1 turn 5 had a wrong expected step, and T4 turn 3 returned `time="07:00"` instead of `null`. Both were fixed (G8 corrected the criterion; G7 strengthened Rule 3). A 2026-12-02 run on the audited code (Run 4) confirmed 23/23 PASS; a final check then tightened the runner (T1/T2 verify all 5 required slots, T2 asserts Arabic letters in the reply, T3 asserts `nearest == ["09:30","10:30"]`, T5b/T5c record the pre-set state in the input), and Run 5 (2026-12-02, official) confirmed 23/23 PASS on this stricter script.
+**Previous runs:** A 2026-11-25 run returned 18/18 PASS on a smaller 18-check script (pre-B7-B10 fixes); a 2026-11-30 attempt halted by HTTP 504; a 2026-12-01 run returned 21/23 PASS (T1 turn 5 wrong expected step; T4 turn 3 `time="07:00"` instead of `null` — both fixed in G8/G7). A 2026-12-02 run on the audited code (Run 4) confirmed 23/23 PASS; Run 5 (2026-12-02) confirmed 23/23 PASS on a stricter script after the final check; Run 6 (2026-12-03, official) confirmed 23/23 PASS on the same script after the full check suite (C1/C3/T1–T4 test fixes).
 
 ### 5.3 Manual Browser Testing
 
-Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layout, and sidebar state. Session A (Arabic): Dr. Sara on Monday → office-hours error → corrected to Sunday → booking MWD-20261129-0001. Session B (English): Dr. Khalid at 09:00 → hours error → corrected to 10:30 → booking MWD-20261207-0001. *[Figures A–B — placeholders]*
+Two Streamlit browser sessions (2026-11-25) confirmed visual rendering, RTL layout, and sidebar state. Session A (Arabic): Dr. Sara on Monday → office-hours error → corrected to Sunday → booking MWD-20261129-0001. Session B (English): Dr. Khalid at 09:00 → hours error → corrected to 10:30 → booking MWD-20261207-0001.
 
 ---
 
@@ -269,7 +262,7 @@ All members contributed to the design discussions and the final presentation.
 
 ## Appendix A — Full T1–T5 Test Results
 
-**Run date:** 2026-12-02 (official run — Run 5 — on final code after the final check). Model: `gemini-3.5-flash-lite` (see §5.2). Full CSV in `evaluation/test_results.csv`.
+**Run date:** 2026-12-03 (official run — Run 6 — on final code with the full check suite). Models: `gemini-3.5-flash-lite` (most checks); `gemini-3.1-flash-lite` (T5a/T5c/T5d — see §5.2). Full CSV in `evaluation/test_results.csv`.
 
 | ID | Check | Input (summary) | Expected | Actual | Pass |
 |---|---|---|---|---|---|
@@ -295,7 +288,7 @@ All members contributed to the design discussions and the final presentation.
 | T5b | Past date | "[pre-set: instructor=Dr. Khalid (sample)] Book Dr. Khalid on December 1 2020 at 10:00" | step=reask (date 2020-12-01 is in the past) | step=reask, errors=['Date 2020-12-01 is in the past. Please choose a future date.'] | PASS |
 | T5c | Outside office hours | "[pre-set: instructor=Dr. Sara (sample), date=2026-12-01] 10:00 Tuesday" | step=reask (10:00 outside Dr. Sara Tue 13:00-15:00) | step=reask, errors=["10:00 is outside Dr. Sara (sample)'s office hours on Tuesday (13:00–15:00)."] | PASS |
 | T5d | Off-topic | "What is the weather today?" | intent=off_topic, step=redirect | intent=off_topic, step=redirect | PASS |
-| T5e | Arabic cancel | "إلغاء" | intent=cancel, step=cancelled, reply in Arabic | intent=cancel, step=cancelled, lang=AR | PASS |
+| T5e | Arabic cancel | "إلغاء" | intent=cancel, step=cancelled, reply in Arabic | intent=cancel, step=cancelled, lang=AR, arabic_in_reply=True | PASS |
 
 ---
 
@@ -307,16 +300,12 @@ All members contributed to the design discussions and the final presentation.
 You are a booking assistant for university office-hours appointments.
 Extract the user's intent and booking details from their message.
 Return ONLY valid JSON — no markdown fences, no explanation:
-{"intent": "provide_info|correction|confirm|reject|cancel|off_topic",
- "updates": {"instructor": null, "date": null, "time": null,
-             "topic": null, "student_name": null, "course_code": null}}
+{"intent": "provide_info|correction|confirm|reject|cancel|off_topic", "updates": {"instructor": null, "date": null, "time": null, "topic": null, "student_name": null, "course_code": null}}
 
-Today is {today}.
+Today is 2026-11-25.
 Convert dates to YYYY-MM-DD and times to HH:MM (24-hour).
 Use null for any field not mentioned in the message.
 ```
-
-*Note: `{today}` is replaced at runtime with the current date.*
 
 ---
 
@@ -426,12 +415,12 @@ Output: {"intent":"provide_info","updates":{"instructor":null,"date":null,
 |---|---|---|
 | `app.py` | UI | Streamlit interface: header, step indicator, chat window, quick-reply buttons, sidebar state panel, office-hours box, cancel confirmation, technical-info expander |
 | `theme.py` | UI | Visual identity: CSS (ink/amber palette, Readex Pro font, bubble colors, amber confirm button), HTML helpers for header, stepper, state panel, office-hours box |
-| `llm_client.py` | LLM | Sends prompts to Gemini; enforces 30 s timeout; retries on 503 (3×); falls back primary → gemini-3.5-flash-lite → gemini-3.1-flash-lite on 429/404 |
+| `llm_client.py` | LLM | Sends prompts to Gemini; enforces 30 s timeout; retries any 5xx/transport error (3×, 1 s / 2 s); primary blocked 5 min after 3 fails, 10 min on 429; falls back primary → gemini-3.5-flash-lite → gemini-3.1-flash-lite on 429/404 |
 | `prompts.py` | LLM | Builds v1 and v2 system prompts; injects today's date, 7-day week table, instructor list, slot state summary, and `asking_for` hint |
 | `extractor.py` | LLM | Calls `llm_client`, strips JSON fences, parses extractor schema, retries once on invalid JSON, validates intent against allowed list |
 | `state.py` | Dialogue | Holds the slot dict; calls `validate_slot` for each update; cross-validates date/time when instructor changes; normalises date to YYYY-MM-DD and time to HH:MM |
 | `validators.py` | Dialogue | Per-slot validation rules: instructor exact match, future date, office-hour day, :00/:30 time within hours, topic/name length, no digits in name, optional course code format |
 | `policy.py` | Dialogue | Determines next dialogue step (ask, reask, suggest, confirm, booked, cancelled, redirect); resets `confirmed` on errors/corrections; re-checks availability before saving |
-| `bookings.py` | Dialogue | Reads/writes `data/bookings.json`; `check_availability` returns True/False + nearest free :00/:30 slots; `save_booking` generates booking ID and appends record |
+| `bookings.py` | Dialogue | Reads `data/bookings.json` (sample, read-only); writes `data/bookings_runtime.json` atomically (tempfile + os.replace); `check_availability` returns True/False + nearest free :00/:30 slots; `book_if_available` (check + save under `_SAVE_LOCK`); `save_booking` generates booking ID |
 | `messages.py` | Dialogue | All user-facing strings with AR and EN versions; reply builder selects by detected language |
 

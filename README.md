@@ -59,7 +59,7 @@ copy .env.example .env
 Your `.env` should look like:
 
 ```
-GOOGLE_API_KEY=AIza...
+GOOGLE_API_KEY=<your key from Google AI Studio>
 GEMINI_MODEL=gemini-3.8-flash
 GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
 GEMINI_FALLBACK_MODEL_2=gemini-3.1-flash-lite
@@ -192,5 +192,5 @@ LMMproject/           ← local folder name after git clone (repo name typo, kep
 
 CS4509 – Special Topics I: LLM Applications  
 Umm Al-Qura University, Jamoum University College  
-Group [XX] — Track C (Task-Oriented Chatbot)  
-Members: Retaj · Lina · Raghad · Taleen
+Group 4 — Track C (Task-Oriented Chatbot)  
+Members: Retaj Alsakhri · Lina Alsulami · Raghad Alsharif · Taleen Mandili
