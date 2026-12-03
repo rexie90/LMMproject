@@ -236,8 +236,6 @@ Mawidak demonstrates a practical Track C task-oriented chatbot that combines LLM
 
 ## 7. Team Contributions
 
-> **TO CONFIRM BY THE TEAM: the roles below reflect the agreed assignment plan. Each member should confirm that the description accurately reflects her actual contribution before submission.**
-
 | Member | Role | Key Files |
 |---|---|---|
 | **Retaj (Member 1)** — Team Lead | LLM Integration & Prompt Engineering | `llm_client.py`, `prompts.py`, `extractor.py` |
