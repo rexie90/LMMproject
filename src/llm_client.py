@@ -1,5 +1,5 @@
 """
-Gemini API wrapper for Mawid.
+Gemini API wrapper for Mawidak.
 
 Per-request timeout: min(30 s, time remaining before 90 s deadline).
   HttpOptions.timeout is in milliseconds; a new client is created per attempt

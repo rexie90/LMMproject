@@ -1,5 +1,5 @@
 """
-All user-facing reply strings for Mawid.
+All user-facing reply strings for Mawidak.
 Every function accepts lang: str ("AR" | "EN") and returns the right version.
 """
 from __future__ import annotations

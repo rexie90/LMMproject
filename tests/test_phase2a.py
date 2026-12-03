@@ -4,6 +4,7 @@ Simulates a full booking conversation by feeding fake extractor output directly
 into state.py + validators.py + bookings.py + policy.py.
 """
 import atexit
+import hashlib as _hashlib
 import shutil
 import sys
 import os
@@ -23,6 +24,11 @@ import src.bookings as _bk_mod
 
 # A17: redirect bookings I/O to a temp file for the whole test run
 _PROJECT_ROOT = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_RUNTIME_FILE_PATH = _PROJECT_ROOT / "data" / "bookings_runtime.json"
+_runtime_md5_at_start = (
+    _hashlib.md5(_RUNTIME_FILE_PATH.read_bytes()).hexdigest()
+    if _RUNTIME_FILE_PATH.exists() else None
+)
 _GLOBAL_TMP_BK = Path(tempfile.mktemp(suffix="_test_phase2a.json"))
 shutil.copy(_PROJECT_ROOT / "data" / "bookings.json", _GLOBAL_TMP_BK)
 _bk_mod._BOOKINGS_FILE = _GLOBAL_TMP_BK
@@ -534,8 +540,11 @@ check("N11: AR reply lists instructors",
 print("\n32. A17: Bookings file isolation")
 check("_BOOKINGS_FILE is not the runtime file (temp in use)",
       _bk_mod._BOOKINGS_FILE != _bk_mod._RUNTIME_FILE)
-check("Real data/bookings_runtime.json NOT created as side effect",
-      not (_PROJECT_ROOT / "data" / "bookings_runtime.json").exists())
+check("data/bookings_runtime.json md5 unchanged (or still absent)",
+      (
+          _hashlib.md5(_RUNTIME_FILE_PATH.read_bytes()).hexdigest()
+          if _RUNTIME_FILE_PATH.exists() else None
+      ) == _runtime_md5_at_start)
 
 # ── Test 33: A20 — stdout encoding (ASCII-only print statements in src/) ──────
 print("\n33. A20: ASCII-only prints in src/ — sanity check")

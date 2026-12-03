@@ -1,5 +1,5 @@
 """
-Mawid — office-hours booking chatbot.
+Mawidak — office-hours booking chatbot.
 Streamlit UI: header, step indicator, chat window, quick-reply buttons,
 sidebar state panel + office-hours box + actions + technical-info expander.
 """

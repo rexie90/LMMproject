@@ -1,5 +1,5 @@
 """
-Mawid visual identity and UI helpers for the Streamlit app.
+Mawidak visual identity and UI helpers for the Streamlit app.
 
 Colors and sizes come from the Mawid design system (night-ink, light theme).
 config.toml sets the four base Streamlit colors; this module adds what

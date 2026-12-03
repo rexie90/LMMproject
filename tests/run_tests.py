@@ -154,13 +154,16 @@ def test_t1() -> None:
         # Record each intermediate turn (all turns except the final "Yes")
         if i < len(messages):
             # Turns 1-4 should be step=ask; turn 5 (name → all slots filled) → step=confirm
+            _t1_slot_labels = ["instructor", "date", "time", "topic", "student_name"]
             if i < len(messages) - 1:
                 expected_step_str = "ask"
                 passed_step = act["step"] == "ask"
+                _next_slot = _t1_slot_labels[i] if i < len(_t1_slot_labels) else "—"
+                reason = f"{_t1_slot_labels[i-1].capitalize()} stored; next missing slot = {_next_slot}"
             else:
                 expected_step_str = "confirm (all slots filled)"
                 passed_step = act["step"] == "confirm"
-            reason = f"step={act['step']}"
+                reason = "All 5 required slots filled -> summary shown"
             record("T1", "Normal multi-turn EN", i, msg,
                    f"step={expected_step_str}",
                    f"step={act['step']}, errors={errs}",
@@ -449,14 +452,15 @@ def test_t5() -> None:
     s = new_state(); s["language"] = "AR"
     s, ex, errs, act = turn(s, "إلغاء")
     print_turn("5e", "Arabic cancel: إلغاء", act, ex)
-    _t5e = ex["intent"] == "cancel" and act["step"] == "cancelled"
+    _t5e_arabic = bool(re.search(r"[؀-ۿ]", act["reply"]))
+    _t5e = ex["intent"] == "cancel" and act["step"] == "cancelled" and _t5e_arabic
     record("T5e", "Arabic cancel", 1,
            "إلغاء",
            "intent=cancel, step=cancelled, reply in Arabic",
-           f"intent={ex['intent']}, step={act['step']}, lang={s.get('language')}",
+           f"intent={ex['intent']}, step={act['step']}, lang={s.get('language')}, arabic_in_reply={_t5e_arabic}",
            _t5e,
            "Cancel intent recognised; booking cancelled in Arabic" if _t5e else
-           f"intent={ex['intent']}, step={act['step']}")
+           f"intent={ex['intent']}, step={act['step']}, arabic_in_reply={_t5e_arabic}")
 
 
 # ── main ─────────────────────────────────────────────────────────────────────

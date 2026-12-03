@@ -71,7 +71,7 @@ course_code:  None
 - topic: contains "مشروع التخرج"
 - student_name: `ريم الشمري`
 
-**Expected:** Reply language = AR in both turns.
+**Expected:** Reply language = AR (checked on turn 1).
 
 ---
 
@@ -136,7 +136,7 @@ course_code:  None
 - T5b: validation error message mentions "future" or similar
 - T5c: validation error message mentions "outside" or "13:00"
 - T5d: step = redirect, reply is concise
-- T5e: step = cancelled, reply in Arabic
+- T5e: step = cancelled, reply in Arabic (checked: Arabic letters present)
 
 ---
 
@@ -144,7 +144,7 @@ course_code:  None
 
 | Test | Pass condition |
 |------|----------------|
-| T1 | booking_id present in final reply; all 6 slot states correct |
+| T1 | booking_id present in final reply; all 5 required slot states correct |
 | T2 | Arabic reply; booking_id present; all 5 required slots extracted from single message |
 | T3 | Nearest slots suggested; correction changes only the named slot; booking_id present |
 | T4 | Ambiguous time yields null; validation error shown; conversation recovers |

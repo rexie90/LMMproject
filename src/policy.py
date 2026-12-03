@@ -62,12 +62,10 @@ def next_action(state: dict, intent: str, errors: list[str]) -> dict:
 
     # --- cancel: clear all slots, keep language (A10) ---
     if intent == "cancel":
-        _lang = state.get("language", "EN")
         for k in ["instructor", "date", "time", "topic", "student_name", "course_code"]:
             state[k] = None
         state["confirmed"] = False
         state["asking_for"] = None
-        state["language"] = _lang
         return {"step": "cancelled", "reply": messages.booking_cancelled(lang)}
 
     # --- A1: empty correction while summary was showing → ask what to change ---
