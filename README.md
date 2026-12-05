@@ -188,4 +188,4 @@ LMMproject/           ← local folder name after git clone (repo name typo, kep
 CS4509 – Special Topics I: LLM Applications  
 Umm Al-Qura University, Jamoum University College  
 Group 4 — Track C (Task-Oriented Chatbot)  
-Members: Retaj Alsakhri · Lina Alsulami · Raghad Alsharif · Taleen Mandili
+Members: Retaj Alsakhri (445000770) · Lina Alsulami (445002200) · Raghad Alsharif (444010459) · Taleen Mandili (445005780)
