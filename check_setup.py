@@ -24,7 +24,7 @@ if sys.prefix == sys.base_prefix:
 # 2) Packages installed in THIS Python?
 try:
     from dotenv import load_dotenv
-    from google import genai
+    from google import genai  # noqa: F401
     import streamlit  # noqa: F401
 except ImportError as e:
     print("2) Missing package:", getattr(e, "name", str(e)))

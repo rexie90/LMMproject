@@ -137,7 +137,7 @@ def call_llm(
     if now < _primary_blocked_until:
         secs_left = _primary_blocked_until - now
         print(
-            f"[Mawid LLM] Primary '{primary}' still rate-limited "
+            f"[Mawidak LLM] Primary '{primary}' still rate-limited "
             f"({secs_left:.0f} s remaining); using fallback directly."
         )
     else:
@@ -145,7 +145,7 @@ def call_llm(
             rem = _remaining(deadline)
             if rem < _MIN_REMAINING_S:
                 print(
-                    f"[Mawid LLM] Deadline reached before attempt {attempt + 1} "
+                    f"[Mawidak LLM] Deadline reached before attempt {attempt + 1} "
                     f"on '{primary}' - stopping."
                 )
                 break
@@ -175,12 +175,12 @@ def call_llm(
                     )
                 if e.code == 404:
                     _saw_non_rate_limit = True
-                    print(f"[Mawid LLM] Primary '{primary}' -> 404; switching to fallback.")
+                    print(f"[Mawidak LLM] Primary '{primary}' -> 404; switching to fallback.")
                     break
                 if e.code == 429:
                     _primary_blocked_until = time.monotonic() + _PRIMARY_BLOCK_S
                     print(
-                        f"[Mawid LLM] Primary '{primary}' rate-limited (429); "
+                        f"[Mawidak LLM] Primary '{primary}' rate-limited (429); "
                         f"skipping to fallback for 10 min."
                     )
                     break   # no retry; go straight to fallback
@@ -189,7 +189,7 @@ def call_llm(
                     will_retry = attempt < 2
                     suffix = f"retrying in {2 ** attempt} s..." if will_retry else "trying fallback..."
                     print(
-                        f"[Mawid LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
+                        f"[Mawidak LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
                         f"server error ({e.code}) - {suffix}"
                     )
                     _saw_non_rate_limit = True
@@ -206,7 +206,7 @@ def call_llm(
                 will_retry = attempt < 2
                 suffix = "retrying..." if will_retry else "trying fallback..."
                 print(
-                    f"[Mawid LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
+                    f"[Mawidak LLM] Attempt {attempt + 1}/3 on '{primary}' failed: "
                     f"{type(e).__name__} - {suffix}"
                 )
 
@@ -219,7 +219,7 @@ def call_llm(
     # F-01: block primary for 5 min if all 3 attempts failed with 5xx
     if _primary_5xx_count == 3:
         _primary_blocked_until = time.monotonic() + _PRIMARY_5XX_BLOCK_S
-        print(f"[Mawid LLM] Primary '{primary}' blocked for 5 min after 5xx x3.")
+        print(f"[Mawidak LLM] Primary '{primary}' blocked for 5 min after 5xx x3.")
 
     # ── fallback models (tried in order until one succeeds) ──────────────────
     fallback_models = [
@@ -232,11 +232,11 @@ def call_llm(
     for fb_model in fallback_models:
         rem = _remaining(deadline)
         if rem < _MIN_REMAINING_S:
-            print(f"[Mawid LLM] No time left for fallback model '{fb_model}'.")
+            print(f"[Mawidak LLM] No time left for fallback model '{fb_model}'.")
             break
         req_timeout = max(1, int(min(timeout_s, rem)))
         print(
-            f"[Mawid LLM] Trying fallback '{fb_model}' "
+            f"[Mawidak LLM] Trying fallback '{fb_model}' "
             f"(timeout {req_timeout} s, {rem:.0f} s left on deadline)..."
         )
         client = _get_client(req_timeout)
@@ -259,24 +259,24 @@ def call_llm(
                     )
             if e.code == 429:
                 print(
-                    f"[Mawid LLM] Fallback '{fb_model}' rate-limited (429); "
+                    f"[Mawidak LLM] Fallback '{fb_model}' rate-limited (429); "
                     "trying next fallback."
                 )
                 # leave _saw_non_rate_limit unchanged (still False → rate limit)
                 continue
             _saw_non_rate_limit = True
             if e.code == 404:
-                print(f"[Mawid LLM] Fallback '{fb_model}' -> 404; trying next fallback.")
+                print(f"[Mawidak LLM] Fallback '{fb_model}' -> 404; trying next fallback.")
                 continue
             print(
-                f"[Mawid LLM] Fallback '{fb_model}' failed: HTTP {e.code}; "
+                f"[Mawidak LLM] Fallback '{fb_model}' failed: HTTP {e.code}; "
                 "trying next fallback."
             )
 
         except _TRANSPORT_ERRORS as e:
             _saw_non_rate_limit = True
             print(
-                f"[Mawid LLM] Fallback '{fb_model}' failed: {type(e).__name__}; "
+                f"[Mawidak LLM] Fallback '{fb_model}' failed: {type(e).__name__}; "
                 "trying next fallback."
             )
 

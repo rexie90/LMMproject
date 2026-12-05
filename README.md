@@ -160,10 +160,12 @@ LMMproject/           ← local folder name after git clone (repo name typo, kep
 │   ├── test_results.csv          # Official T1–T5 results
 │   └── analysis.md               # Failure analysis + Responsible AI
 ├── report/
+│   ├── technical_report.pdf      # Final report (PDF, submitted)
 │   ├── technical_report.md       # Full technical report (source)
 │   └── architecture.md           # Architecture diagram (Mermaid)
 ├── presentation/
-│   └── slides_outline.md         # 8–10 min slide deck + demo script
+│   ├── slides_outline.md         # 8–10 min slide deck + demo script
+│   └── presentation.pdf          # Final slide deck (PDF)
 ├── requirements.txt
 ├── .env.example
 └── README.md
